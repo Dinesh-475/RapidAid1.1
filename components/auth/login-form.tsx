@@ -23,7 +23,7 @@ export function LoginForm() {
     setIsLoading(true)
 
     try {
-      const user = login(email, password, role)
+      await login(email, password, role)
       
       if (role === 'admin') {
         // Redirect to admin verification

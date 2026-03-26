@@ -31,9 +31,10 @@ interface StepActiveIncidentProps {
     description: string
     symptoms: string[]
   }
+  sosId?: string | null
 }
 
-export function StepActiveIncident({ location, injuryDetails }: StepActiveIncidentProps) {
+export function StepActiveIncident({ location, injuryDetails, sosId }: StepActiveIncidentProps) {
   const patient = useMemo<LatLngExpression>(
     () => [location.lat, location.lng],
     [location.lat, location.lng],
@@ -53,17 +54,25 @@ export function StepActiveIncident({ location, injuryDetails }: StepActiveIncide
   const [hospitals, setHospitals] = useState<
     Array<{ placeId: string; name: string; lat: number; lng: number }>
   >([])
-  const [etaSeconds, setEtaSeconds] = useState<number>(() => {
+  const [etaMinutes, setEtaMinutes] = useState<number>(() => {
     const distKm = haversineKm(
       [initialVolunteer[0], initialVolunteer[1]] as [number, number],
       [location.lat, location.lng],
     )
     const speedKmh = 40
-    const seconds = Math.ceil((distKm / speedKmh) * 3600)
-    return Math.max(15, seconds)
+    return Math.max(1, Math.ceil((distKm / speedKmh) * 60))
   })
+  const [distanceKm, setDistanceKm] = useState<number>(() =>
+    haversineKm(
+      [initialVolunteer[0], initialVolunteer[1]] as [number, number],
+      [location.lat, location.lng],
+    ),
+  )
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string>(() => new Date().toLocaleTimeString())
 
   const [severityScore, setSeverityScore] = useState<number>(1)
+  const [liveStatus, setLiveStatus] = useState<'open' | 'accepted' | 'arrived' | 'completed' | null>(null)
+  const [timeline, setTimeline] = useState<Array<{ action: string; actorType: string; timestamp: string }>>([])
 
   const firstAidSteps = useMemo(() => {
     const t = injuryDetails.injuryType
@@ -175,16 +184,9 @@ export function StepActiveIncident({ location, injuryDetails }: StepActiveIncide
     }
   }, [location.lat, location.lng])
 
-  // Decrement ETA every second (mock countdown).
-  useEffect(() => {
-    const t = setInterval(() => {
-      setEtaSeconds((prev) => Math.max(0, prev - 1))
-    }, 1000)
-    return () => clearInterval(t)
-  }, [])
-
   // Move volunteer pin every 2 seconds towards the patient (spec).
   useEffect(() => {
+    if (sosId) return
     const t = setInterval(() => {
       setVolunteer((prev) => {
         const [prevLat, prevLng] = prev as [number, number]
@@ -195,14 +197,63 @@ export function StepActiveIncident({ location, injuryDetails }: StepActiveIncide
 
         const distKm = haversineKm([nextLat, nextLng], [patLat, patLng])
         const speedKmh = 40
-        const seconds = Math.ceil((distKm / speedKmh) * 3600)
-        setEtaSeconds(Math.max(0, seconds))
+        const minutes = Math.ceil((distKm / speedKmh) * 60)
+        setDistanceKm(distKm)
+        setEtaMinutes(Math.max(1, minutes))
+        setLastUpdatedAt(new Date().toLocaleTimeString())
         return [nextLat, nextLng]
       })
     }, 2000)
 
     return () => clearInterval(t)
-  }, [patient])
+  }, [patient, sosId])
+
+  // If we have a real SOS ID, use server-side tracking data.
+  useEffect(() => {
+    if (!sosId) return
+
+    let mounted = true
+    const token = typeof window !== 'undefined' ? localStorage.getItem('rapidaid_token') : null
+
+    const load = async () => {
+      try {
+        const res = await fetch(`/api/sos/${sosId}/tracking`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        })
+        const data = await res.json()
+        if (!res.ok) return
+        if (!mounted) return
+
+        if (data?.item?.status) {
+          setLiveStatus(data.item.status)
+        }
+        setTimeline(data?.item?.timeline || [])
+
+        const volunteerLocation = data?.item?.volunteerLocation
+        const userLocation = data?.item?.userLocation
+        if (typeof volunteerLocation?.lat === 'number' && typeof volunteerLocation?.lng === 'number') {
+          setVolunteer([volunteerLocation.lat, volunteerLocation.lng])
+          const distKm = haversineKm(
+            [volunteerLocation.lat, volunteerLocation.lng],
+            [userLocation?.lat ?? location.lat, userLocation?.lng ?? location.lng],
+          )
+          const speedKmh = 40
+          setDistanceKm(distKm)
+          setEtaMinutes(Math.max(1, Math.ceil((distKm / speedKmh) * 60)))
+          setLastUpdatedAt(new Date().toLocaleTimeString())
+        }
+      } catch {
+        // ignore and keep fallback UI
+      }
+    }
+
+    load()
+    const i = setInterval(load, 3000)
+    return () => {
+      mounted = false
+      clearInterval(i)
+    }
+  }, [sosId, location.lat, location.lng])
 
   const [activeStepIndex, setActiveStepIndex] = useState(0)
   const [carouselApi, setCarouselApi] = useState<CarouselApi | null>(null)
@@ -259,40 +310,56 @@ export function StepActiveIncident({ location, injuryDetails }: StepActiveIncide
 
   const scorePercent = severityScore / 10
 
-  const minutes = Math.floor(etaSeconds / 60)
-  const seconds = etaSeconds % 60
-
   const volunteerKey = `${(volunteer as [number, number])[0].toFixed(4)}-${(volunteer as [number, number])[1].toFixed(4)}`
 
   return (
     <div className="space-y-4 pb-20">
-      {/* Live Volunteer Map + ETA */}
+      {/* Live Volunteer Tracking (e-commerce style) */}
       <div className="card-base p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="font-dm-sans text-xs text-white/60">Live Volunteer Tracking</p>
             <h3 className="font-syne text-2xl uppercase tracking-widest text-white">En Route</h3>
             <p className="font-dm-sans text-sm text-white/60 mt-1">{location.address}</p>
+            {sosId ? (
+              <p className="font-dm-sans text-xs text-white/50 mt-1">
+                SOS ID: {sosId} {liveStatus ? `| status: ${liveStatus}` : ''}
+              </p>
+            ) : null}
           </div>
 
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="text-right"
-          >
-            <p className="font-dm-sans text-xs text-white/60">ETA</p>
-            <motion.div
-              key={etaSeconds}
-              initial={{ scale: 0.98, opacity: 0.7 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ duration: 0.2 }}
-              className="font-jetbrains-mono text-red-primary text-4xl tabular-nums leading-none"
-            >
-              {minutes}:{seconds.toString().padStart(2, '0')}
-            </motion.div>
-            <p className="font-dm-sans text-xs text-white/60 mt-1">Volunteer arrival countdown</p>
-          </motion.div>
+          <div className="text-right space-y-1">
+            <p className="font-dm-sans text-xs text-white/60">Tracking status</p>
+            <div className="inline-flex items-center px-3 py-1 rounded-full border border-green-500/30 bg-green-500/10 text-green-300 text-xs font-dm-sans">
+              Live updates
+            </div>
+          </div>
         </div>
+
+        <motion.div
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4"
+        >
+          <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+            <p className="text-xs text-white/55 font-dm-sans">Estimated arrival</p>
+            <p className="text-lg text-white font-jetbrains-mono tabular-nums mt-1">
+              {etaMinutes} min
+            </p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+            <p className="text-xs text-white/55 font-dm-sans">Distance left</p>
+            <p className="text-lg text-white font-jetbrains-mono tabular-nums mt-1">
+              {distanceKm.toFixed(2)} km
+            </p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+            <p className="text-xs text-white/55 font-dm-sans">Last updated</p>
+            <p className="text-lg text-white font-jetbrains-mono tabular-nums mt-1">
+              {lastUpdatedAt}
+            </p>
+          </div>
+        </motion.div>
 
         <div className="relative mt-4 rounded-2xl overflow-hidden border border-[rgba(255,255,255,0.07)]">
           <VolunteersMap
@@ -303,6 +370,27 @@ export function StepActiveIncident({ location, injuryDetails }: StepActiveIncide
           />
         </div>
       </div>
+
+      {timeline.length > 0 ? (
+        <div className="card-base p-4">
+          <h3 className="font-syne text-xl uppercase tracking-widest text-white mb-3">Tracking Timeline</h3>
+          <div className="space-y-2">
+            {timeline.map((event, idx) => (
+              <div key={`${event.action}-${idx}`} className="flex items-center justify-between gap-3 p-3 rounded-xl bg-white/5 border border-white/10">
+                <div>
+                  <p className="text-sm text-white font-dm-sans">
+                    {event.action.replace(/_/g, ' ').toUpperCase()}
+                  </p>
+                  <p className="text-xs text-white/60 font-dm-sans">{event.actorType}</p>
+                </div>
+                <p className="text-xs text-white/60 font-jetbrains-mono">
+                  {new Date(event.timestamp).toLocaleString()}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {/* Severity + Hospital */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

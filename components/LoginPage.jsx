@@ -2,15 +2,16 @@
 
 import { useMemo, useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
+import { getRoleHomePath } from '@/lib/auth'
 
 export default function LoginPage() {
   const { login } = useAuth()
 
   const roleToPath = useMemo(
     () => ({
-      user: '/user-dashboard',
-      admin: '/admin-dashboard',
-      volunteer: '/volunteer-dashboard',
+      user: getRoleHomePath('user'),
+      admin: getRoleHomePath('admin'),
+      volunteer: getRoleHomePath('volunteer'),
     }),
     [],
   )
@@ -27,8 +28,8 @@ export default function LoginPage() {
     setIsSubmitting(true)
 
     try {
-      await login(identifier, password, role)
-      window.location.replace(roleToPath[role] ?? '/')
+      const user = await login(identifier, password, role)
+      window.location.replace(roleToPath[user.role] ?? getRoleHomePath(user.role))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed')
     } finally {
@@ -126,9 +127,14 @@ export default function LoginPage() {
           </button>
 
           <div className="flex justify-center">
-            <a href="#" onClick={handleForgotPassword} className="text-sm text-gray-400 hover:text-white transition-colors">
-              Forgot password?
-            </a>
+            <div className="flex items-center gap-4 text-sm">
+              <a href="#" onClick={handleForgotPassword} className="text-gray-400 hover:text-white transition-colors">
+                Forgot password?
+              </a>
+              <a href="/auth/driver-login" className="text-blue-300 hover:text-blue-200 transition-colors">
+                Driver login
+              </a>
+            </div>
           </div>
         </form>
       </div>

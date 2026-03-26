@@ -3,7 +3,11 @@ import mongoose, { Schema, type InferSchemaType } from 'mongoose'
 const sosRequestSchema = new Schema(
   {
     user_id: { type: Schema.Types.ObjectId, required: true, index: true, ref: 'User' },
+    user_phone: { type: String, required: false },
     volunteer_id: { type: Schema.Types.ObjectId, required: false, index: true, ref: 'User' },
+    volunteer_phone: { type: String, required: false },
+    volunteer_vehicle_type: { type: String, required: false },
+    volunteer_vehicle_number: { type: String, required: false },
     status: { type: String, required: true, enum: ['open', 'accepted', 'arrived', 'completed'], default: 'open' },
     lat: { type: Number, required: true },
     lng: { type: Number, required: true },

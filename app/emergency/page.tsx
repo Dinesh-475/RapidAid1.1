@@ -24,7 +24,9 @@ export default function EmergencyPage() {
   const [currentStep, setCurrentStep] = useState<Step>('sos')
   const [locationData, setLocationData] = useState<LocationData | null>(null)
   const [injuryData, setInjuryData] = useState<InjuryData | null>(null)
+  const [activeSosId, setActiveSosId] = useState<string | null>(null)
   const [isCapturing, setIsCapturing] = useState(false)
+  const [error, setError] = useState('')
 
   const mockPredictInjury = useMemo(() => {
     const map: Array<InjuryData> = [
@@ -75,6 +77,7 @@ export default function EmergencyPage() {
   const handleSOS = async () => {
     if (isCapturing) return
     setIsCapturing(true)
+    setError('')
     try {
       const getPosition = () =>
         new Promise<GeolocationPosition>((resolve, reject) => {
@@ -94,20 +97,50 @@ export default function EmergencyPage() {
         lng,
         address: `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
       })
+      await createSOS(lat, lng)
       setInjuryData(mockPredictInjury())
       setCurrentStep('dispatch')
-    } catch {
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to send SOS')
       // Fallback coords for hackathon demo
       setLocationData({
         lat: 12.9716,
         lng: 77.5946,
         address: 'Demo location (fallback coordinates)',
       })
+      await createSOS(12.9716, 77.5946).catch(() => undefined)
       setInjuryData(mockPredictInjury())
       setCurrentStep('dispatch')
     } finally {
       setIsCapturing(false)
     }
+  }
+
+  const createSOS = async (lat: number, lng: number) => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('rapidaid_token') : null
+    const existingPhone = typeof window !== 'undefined' ? localStorage.getItem('rapidaid_user_phone') : null
+    const phone =
+      existingPhone ||
+      (typeof window !== 'undefined'
+        ? window.prompt('Enter your mobile number so volunteer can call you:', '') || ''
+        : '')
+    if (typeof window !== 'undefined' && phone) {
+      localStorage.setItem('rapidaid_user_phone', phone)
+    }
+
+    const res = await fetch('/api/sos', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ lat, lng, phone }),
+    })
+    const data = await res.json()
+    if (!res.ok) {
+      throw new Error(data?.error?.message || 'Unable to create SOS request.')
+    }
+    setActiveSosId(data?.item?._id || null)
   }
 
   const handleLoadingComplete = () => {
@@ -118,6 +151,11 @@ export default function EmergencyPage() {
     <div className="min-h-screen bg-black overflow-hidden">
       {/* Ambient red ops glow */}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,45,45,0.08),transparent_55%)]" />
+      {error ? (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-red-500/10 border border-red-500/30 text-red-300 rounded-xl px-4 py-2 text-sm">
+          {error}
+        </div>
+      ) : null}
 
       <AnimatePresence mode="wait">
         {currentStep === 'sos' && (
@@ -156,7 +194,7 @@ export default function EmergencyPage() {
             transition={{ duration: 0.35 }}
           >
             <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-              <StepActiveIncident location={locationData} injuryDetails={injuryData} />
+              <StepActiveIncident location={locationData} injuryDetails={injuryData} sosId={activeSosId} />
             </div>
           </motion.div>
         )}

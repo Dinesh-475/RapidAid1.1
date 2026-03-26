@@ -1,7 +1,7 @@
 'use client'
 
 import { motion } from 'framer-motion'
-import { Bell, Navigation, Trophy, Clipboard, User, Settings, Zap } from 'lucide-react'
+import { Award, Bell, Navigation, Trophy, Clipboard, User, Settings, Zap } from 'lucide-react'
 import { useState } from 'react'
 
 interface SidebarProps {

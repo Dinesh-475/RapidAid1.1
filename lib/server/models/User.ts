@@ -4,9 +4,12 @@ import bcrypt from 'bcrypt'
 const userSchema = new Schema(
   {
     email: { type: String, required: true, unique: true, index: true, lowercase: true, trim: true },
+    phone: { type: String, required: false, trim: true, index: true },
     password: { type: String, required: true },
     role: { type: String, required: true, enum: ['User', 'Admin', 'Volunteer'], index: true },
     name: { type: String, required: false, trim: true },
+    vehicleType: { type: String, required: false, trim: true },
+    vehicleNumber: { type: String, required: false, trim: true },
   },
   { timestamps: true, versionKey: false },
 )

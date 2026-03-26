@@ -30,6 +30,23 @@ const ADMIN_VERIFICATION_KEY = 'rapidaid_admin_verification'
 
 type TokenPayload = Pick<User, 'id' | 'email' | 'role' | 'name'>
 
+export function normalizeRole(role: string | null | undefined): UserRole | null {
+  if (!role) return null
+  const normalized = role.toLowerCase().trim()
+  if (normalized === 'user' || normalized === 'admin' || normalized === 'volunteer') {
+    return normalized
+  }
+  return null
+}
+
+export function getRoleHomePath(role: string | null | undefined): string {
+  const normalized = normalizeRole(role)
+  if (normalized === 'admin') return '/admin-dashboard'
+  if (normalized === 'volunteer') return '/volunteer-dashboard'
+  if (normalized === 'user') return '/user-dashboard'
+  return '/auth/login'
+}
+
 function encodeToken(payload: TokenPayload): string {
   // "JWT-like" demo token (base64(JSON)). No cryptographic signing.
   const json = JSON.stringify(payload)
@@ -53,12 +70,16 @@ function decodeToken(token: string): TokenPayload {
 
 export function saveAuth(user: User) {
   if (typeof window !== 'undefined') {
-    const payload: TokenPayload = { id: user.id, email: user.email, role: user.role, name: user.name }
+    const role = normalizeRole(user.role)
+    if (!role) {
+      throw new Error('Invalid user role')
+    }
+    const payload: TokenPayload = { id: user.id, email: user.email, role, name: user.name }
     localStorage.setItem(TOKEN_KEY, encodeToken(payload))
-    localStorage.setItem(ROLE_KEY, user.role)
+    localStorage.setItem(ROLE_KEY, role)
 
     // Keep legacy storage so existing UI/components don't break during migration.
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(user))
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...user, role }))
   }
 }
 
@@ -71,14 +92,25 @@ export function getAuth(): User | null {
   if (token) {
     try {
       const payload = decodeToken(token)
-      return payload as User
+      const role = normalizeRole(payload.role)
+      if (!role) return null
+      return { ...payload, role } as User
     } catch {
       // Fall back to legacy format if token decoding fails.
     }
   }
 
   const stored = legacyStored
-  return stored ? (JSON.parse(stored) as User) : null
+  if (!stored) return null
+
+  try {
+    const parsed = JSON.parse(stored) as Partial<User>
+    const role = normalizeRole(parsed.role)
+    if (!parsed.id || !parsed.email || !parsed.name || !role) return null
+    return { id: parsed.id, email: parsed.email, name: parsed.name, role }
+  } catch {
+    return null
+  }
 }
 
 export function clearAuth() {
@@ -87,6 +119,8 @@ export function clearAuth() {
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(ROLE_KEY)
     localStorage.removeItem(ADMIN_VERIFICATION_KEY)
+    localStorage.removeItem('rapidaid_driver_profile')
+    localStorage.removeItem('rapidaid_user_phone')
   }
 }
 

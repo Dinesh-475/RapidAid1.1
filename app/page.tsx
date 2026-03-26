@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
 import LoginPage from '@/components/LoginPage'
+import { getRoleHomePath } from '@/lib/auth'
 
 export default function Home() {
   const router = useRouter()
@@ -11,14 +12,14 @@ export default function Home() {
 
   const roleToPath = useMemo(
     () => ({
-      user: '/user-dashboard',
-      admin: '/admin-dashboard',
-      volunteer: '/volunteer-dashboard',
+      user: getRoleHomePath('user'),
+      admin: getRoleHomePath('admin'),
+      volunteer: getRoleHomePath('volunteer'),
     }),
     [],
   )
 
-  const redirectPath = user ? roleToPath[user.role] ?? '/' : null
+  const redirectPath = user ? roleToPath[user.role] ?? getRoleHomePath(user.role) : null
 
   useEffect(() => {
     if (isLoading) return
