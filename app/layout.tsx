@@ -3,6 +3,7 @@ import { Bebas_Neue, DM_Sans, DM_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import './globals.css'
 import { ThemeProvider } from '@/components/theme-provider'
+import { Toaster } from '@/components/ui/toaster'
 
 const syne = Bebas_Neue({
   subsets: ['latin'],
@@ -60,6 +61,7 @@ export default function RootLayout({
             {children}
             <Analytics />
           </div>
+          <Toaster />
           <div aria-hidden className="ra-noise" />
         </ThemeProvider>
       </body>

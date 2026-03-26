@@ -13,18 +13,16 @@ import {
   CarouselNext,
   type CarouselApi,
 } from '@/components/ui/carousel'
+import { getNearbyHospitals } from '@/lib/HospitalService'
 
-const LiveIncidentMap = dynamic(
-  () => import('@/components/emergency/live-incident-map').then((m) => m.LiveIncidentMap),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="h-[26rem] w-full flex items-center justify-center text-white/60 font-dm-sans">
-        Loading map...
-      </div>
-    ),
-  },
-)
+const VolunteersMap = dynamic(() => import('@/components/emergency/VolunteersMap').then((m) => m.VolunteersMap), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[26rem] w-full flex items-center justify-center text-white/60 font-dm-sans">
+      Loading map...
+    </div>
+  ),
+})
 
 interface StepActiveIncidentProps {
   location: { lat: number; lng: number; address: string }
@@ -52,6 +50,9 @@ export function StepActiveIncident({ location, injuryDetails }: StepActiveIncide
   }, [location.lat, location.lng])
 
   const [volunteer, setVolunteer] = useState<LatLngExpression>(initialVolunteer)
+  const [hospitals, setHospitals] = useState<
+    Array<{ placeId: string; name: string; lat: number; lng: number }>
+  >([])
   const [etaSeconds, setEtaSeconds] = useState<number>(() => {
     const distKm = haversineKm(
       [initialVolunteer[0], initialVolunteer[1]] as [number, number],
@@ -146,6 +147,33 @@ export function StepActiveIncident({ location, injuryDetails }: StepActiveIncide
     }
     setSeverityScore(scoreMap[t] ?? 5)
   }, [injuryDetails.injuryType])
+
+  // Nearby hospitals around the user's/injury location (patient).
+  // Debounce/refresh is intentionally tied to `location` to avoid quota overuse.
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+
+    ;(async () => {
+      try {
+        const results = await getNearbyHospitals({
+          lat: location.lat,
+          lng: location.lng,
+          radius: 5000, // 5km requirement
+          limit: 5,
+          signal: controller.signal,
+        })
+        if (!cancelled) setHospitals(results)
+      } catch {
+        if (!cancelled) setHospitals([])
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [location.lat, location.lng])
 
   // Decrement ETA every second (mock countdown).
   useEffect(() => {
@@ -267,7 +295,12 @@ export function StepActiveIncident({ location, injuryDetails }: StepActiveIncide
         </div>
 
         <div className="relative mt-4 rounded-2xl overflow-hidden border border-[rgba(255,255,255,0.07)]">
-          <LiveIncidentMap patient={patient} volunteer={volunteer} volunteerKey={volunteerKey} />
+          <VolunteersMap
+            patient={patient}
+            volunteer={volunteer}
+            volunteerKey={volunteerKey}
+            hospitals={hospitals}
+          />
         </div>
       </div>
 

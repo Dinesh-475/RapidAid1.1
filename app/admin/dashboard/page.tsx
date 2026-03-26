@@ -8,6 +8,7 @@ import { LogOut, Users, AlertTriangle, Clock, Zap, TrendingUp } from 'lucide-rea
 import Link from 'next/link'
 import { AnimatedStatCard } from '@/components/dashboard/animated-stats'
 import { ActivityTimeline, TimelineEvent } from '@/components/dashboard/activity-timeline'
+import { ActivityLogTable } from '@/components/admin/activity-log-table'
 
 export default function AdminDashboard() {
   const { user, isLoading, requireAdmin, logout } = useAuth()
@@ -127,6 +128,11 @@ export default function AdminDashboard() {
         <motion.div variants={itemVariants} className="bg-white/5 border border-white/10 rounded-lg p-6">
           <h3 className="text-xl font-bold text-white mb-6">Recent Incidents</h3>
           <ActivityTimeline events={recentIncidents} isLoading={false} />
+        </motion.div>
+
+        <motion.div variants={itemVariants} className="bg-white/5 border border-white/10 rounded-lg p-6 mt-6">
+          <h3 className="text-xl font-bold text-white mb-6">Activity / Audit Logs</h3>
+          <ActivityLogTable />
         </motion.div>
       </motion.div>
     </div>

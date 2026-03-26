@@ -8,7 +8,7 @@ import {
   saveAuth,
   getAuth,
   clearAuth,
-  validateEmail,
+  validateIdentifier,
   validatePassword,
   generateUserId,
 } from '@/lib/auth'
@@ -31,9 +31,9 @@ export function useAuth() {
     })
   }, [])
 
-  const login = (email: string, password: string, role: 'user' | 'admin') => {
-    if (!validateEmail(email)) {
-      throw new Error('Invalid email address')
+  const login = (identifier: string, password: string, role: User['role']) => {
+    if (!validateIdentifier(identifier)) {
+      throw new Error('Enter a valid email address or phone number')
     }
     if (!validatePassword(password)) {
       throw new Error('Password must be at least 6 characters')
@@ -41,9 +41,9 @@ export function useAuth() {
 
     const user: User = {
       id: generateUserId(),
-      email,
+      email: identifier,
       role,
-      name: email.split('@')[0],
+      name: identifier.includes('@') ? identifier.split('@')[0] : identifier,
     }
 
     saveAuth(user)
@@ -63,7 +63,7 @@ export function useAuth() {
       isAuthenticated: false,
       isLoading: false,
     })
-    router.push('/')
+    router.push('/auth/login')
   }
 
   const updateUser = (updates: Partial<User>) => {
@@ -96,6 +96,7 @@ export function useAuth() {
 
   return {
     ...auth,
+    role: auth.user?.role ?? null,
     login,
     logout,
     updateUser,
