@@ -1,0 +1,346 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+:root {
+  /* RapidAid Pure Black & White System */
+  --bg-base: #0A0A0A;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #F5F5F5;
+  --bg-subtle: #EEEEEE;
+  --white: #FFFFFF;
+  --black: #000000;
+  --red-primary: #FF2D2D;
+  --red-bright: #FF5A5A;
+  --green-safe: #22C55E;
+  --orange-warning: #FF8A00;
+  --yellow-caution: #F59E0B;
+
+  --ra-text: #FFFFFF;
+  --ra-bg: #0A0A0A;
+  --gray-50: #F9F9F9;
+  --gray-100: #F0F0F0;
+  --gray-200: #E8E8E8;
+  --gray-300: #E0E0E0;
+  --gray-400: #999999;
+  --gray-500: #666666;
+  --gray-600: #555555;
+  --gray-800: #222222;
+  --gray-900: #0a0a0a;
+}
+
+html.light {
+  --ra-text: #0A0A0A;
+  --ra-bg: #FFFFFF;
+}
+
+html.dark {
+  --ra-text: #FFFFFF;
+  --ra-bg: #0A0A0A;
+}
+
+@layer base {
+  body {
+    background: var(--ra-bg);
+    color: var(--ra-text);
+  }
+
+  /* Scrollbar Styling */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #333333;
+    border-radius: 4px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #444444;
+  }
+
+  /* Selection */
+  ::selection {
+    background-color: var(--red-primary);
+    color: white;
+  }
+}
+
+@layer components {
+  /* Full-page grain overlay (spec: SVG feTurbulence) */
+  .ra-noise {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.05;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 400 400' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' result='noise'/%3E%3C/filter%3E%3Crect width='400' height='400' filter='url(%23noiseFilter)' opacity='0.35'/%3E%3C/svg%3E");
+    background-size: 240px 240px;
+    mix-blend-mode: overlay;
+  }
+
+  /* Golden Hour Card Base */
+  .card-base {
+    @apply bg-[#111111] border border-[rgba(255,255,255,0.07)] rounded-[16px];
+  }
+
+  /* Golden Hour Button Base */
+  .btn-base {
+    @apply rounded-[12px] font-semibold uppercase tracking-wider transition-all duration-200;
+  }
+
+  /* Glassmorphism Base */
+  .glass-effect {
+    background: rgba(255, 255, 255, 0.05);
+    backdrop-filter: blur(12px) saturate(180%);
+    -webkit-backdrop-filter: blur(12px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .glass-effect-strong {
+    background: rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(20px) saturate(200%);
+    -webkit-backdrop-filter: blur(20px) saturate(200%);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+  }
+
+  /* Subtle Pulse Animation for minimalist design */
+  @keyframes subtle-pulse {
+    0%, 100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.8;
+    }
+  }
+
+  .animate-subtle-pulse {
+    animation: subtle-pulse 3s ease-in-out infinite;
+  }
+
+  /* Smooth Fade In */
+  @keyframes fade-in-smooth {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .animate-fade-in-smooth {
+    animation: fade-in-smooth 0.8s ease-out;
+  }
+
+  /* Shimmer Effect */
+  @keyframes shimmer {
+    0% {
+      background-position: -1000px 0;
+    }
+    100% {
+      background-position: 1000px 0;
+    }
+  }
+
+  .animate-shimmer {
+    animation: shimmer 3s infinite;
+  }
+
+  /* Floating Animation */
+  @keyframes float {
+    0%, 100% {
+      transform: translateY(-10px);
+    }
+    50% {
+      transform: translateY(10px);
+    }
+  }
+
+  .animate-float {
+    animation: float 4s ease-in-out infinite;
+  }
+
+  /* Radar Pulse */
+  @keyframes radar-pulse {
+    0% {
+      width: 20px;
+      height: 20px;
+      opacity: 1;
+    }
+    100% {
+      width: 100px;
+      height: 100px;
+      opacity: 0;
+    }
+  }
+
+  .animate-radar {
+    animation: radar-pulse 2s ease-out infinite;
+  }
+
+  /* Minimal Animations for Aesthetic Appeal */
+
+  /* Gentle Fade & Slide Up */
+  @keyframes fadeSlideUp {
+    from {
+      opacity: 0;
+      transform: translateY(20px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .animate-fade-slide-up {
+    animation: fadeSlideUp 0.7s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  /* Gentle Fade & Slide Down */
+  @keyframes fadeSlideDown {
+    from {
+      opacity: 0;
+      transform: translateY(-20px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .animate-fade-slide-down {
+    animation: fadeSlideDown 0.7s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  /* Scale In with subtle ease */
+  @keyframes scaleInSmooth {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  .animate-scale-in-smooth {
+    animation: scaleInSmooth 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  /* Subtle Float - less dramatic */
+  @keyframes gentleFloat {
+    0%, 100% {
+      transform: translateY(-5px);
+    }
+    50% {
+      transform: translateY(5px);
+    }
+  }
+
+  .animate-gentle-float {
+    animation: gentleFloat 4s ease-in-out infinite;
+  }
+
+  /* Minimalist Glow - very subtle */
+  @keyframes subtleGlow {
+    0%, 100% {
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+    }
+    50% {
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+    }
+  }
+
+  .animate-subtle-glow {
+    animation: subtleGlow 3s ease-in-out infinite;
+  }
+
+  /* Smooth Shimmer for loading states */
+  @keyframes smoothShimmer {
+    0% {
+      background-position: -1000px 0;
+    }
+    100% {
+      background-position: 1000px 0;
+    }
+  }
+
+  .animate-smooth-shimmer {
+    animation: smoothShimmer 2.5s infinite;
+  }
+
+  /* Page Transition - blur fade */
+  @keyframes blurFadeIn {
+    from {
+      opacity: 0;
+      filter: blur(8px);
+    }
+    to {
+      opacity: 1;
+      filter: blur(0);
+    }
+  }
+
+  .animate-blur-fade-in {
+    animation: blurFadeIn 0.8s ease-out;
+  }
+
+  /* Stagger for multiple elements */
+  .animate-stagger {
+    animation: fadeSlideUp 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  }
+
+  .animate-stagger-1 {
+    animation-delay: 0.1s;
+  }
+
+  .animate-stagger-2 {
+    animation-delay: 0.2s;
+  }
+
+  .animate-stagger-3 {
+    animation-delay: 0.3s;
+  }
+
+  .animate-stagger-4 {
+    animation-delay: 0.4s;
+  }
+
+  .animate-stagger-5 {
+    animation-delay: 0.5s;
+  }
+
+  /* Minimal Badge - Black & White */
+  .badge-minimal {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    color: #000000;
+  }
+
+  .badge-minimal-icon {
+    color: inherit;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.1));
+  }
+
+  /* Glass Card Container */
+  .card-glass {
+    background: rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.08);
+  }
+
+  .card-glass-elevated {
+    background: rgba(255, 255, 255, 0.12);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.12);
+  }
+}
