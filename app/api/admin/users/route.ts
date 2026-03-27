@@ -4,7 +4,7 @@ import { connectDb } from '@/lib/server/db'
 import { authenticateRequest, assertRole } from '@/lib/server/auth'
 import { User } from '@/lib/server/models/User'
 import { createActivityLog } from '@/lib/server/services/activity-log'
-import { getApprovalFlags, normalizeIndianPhone } from '@/lib/server/users'
+import { escapeRegex, getApprovalFlags, normalizeIndianPhone } from '@/lib/server/users'
 
 export async function GET(req: NextRequest) {
   try {
@@ -32,11 +32,25 @@ export async function GET(req: NextRequest) {
     }
     if (search) {
       const normalizedPhone = normalizeIndianPhone(search)
+      const escapedSearch = escapeRegex(search)
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { userId: { $regex: search, $options: 'i' } },
-        { phone: { $regex: normalizedPhone || search, $options: 'i' } },
+        { name: { $regex: escapedSearch, $options: 'i' } },
+        { email: { $regex: escapedSearch, $options: 'i' } },
+        { userId: { $regex: escapedSearch, $options: 'i' } },
+        { phone: { $regex: normalizedPhone || escapedSearch, $options: 'i' } },
+        { vehicleType: { $regex: escapedSearch, $options: 'i' } },
+        { licenseNumber: { $regex: escapedSearch, $options: 'i' } },
+        { emergencyContact: { $regex: normalizedPhone || escapedSearch, $options: 'i' } },
+        { 'volunteerProfile.category': { $regex: escapedSearch, $options: 'i' } },
+        { 'volunteerProfile.specialization': { $regex: escapedSearch, $options: 'i' } },
+        { 'volunteerProfile.qualificationTitle': { $regex: escapedSearch, $options: 'i' } },
+        { 'volunteerProfile.credentialNumber': { $regex: escapedSearch, $options: 'i' } },
+        { 'volunteerProfile.idNumber': { $regex: escapedSearch, $options: 'i' } },
+        { 'volunteerProfile.organizationName': { $regex: escapedSearch, $options: 'i' } },
+        { 'volunteerProfile.city': { $regex: escapedSearch, $options: 'i' } },
+        { 'volunteerProfile.state': { $regex: escapedSearch, $options: 'i' } },
+        { 'volunteerProfile.occupation': { $regex: escapedSearch, $options: 'i' } },
+        { 'volunteerProfile.bloodGroup': { $regex: escapedSearch, $options: 'i' } },
       ]
     }
 
@@ -54,6 +68,28 @@ export async function GET(req: NextRequest) {
           licenseNumber: user.licenseNumber || null,
           emergencyContact: user.emergencyContact || null,
           photos: user.photos || [],
+          volunteerProfile: user.volunteerProfile
+            ? {
+                category: user.volunteerProfile.category || null,
+                specialization: user.volunteerProfile.specialization || null,
+                qualificationTitle: user.volunteerProfile.qualificationTitle || null,
+                credentialNumber: user.volunteerProfile.credentialNumber || null,
+                idNumber: user.volunteerProfile.idNumber || null,
+                organizationName: user.volunteerProfile.organizationName || null,
+                addressLine1: user.volunteerProfile.addressLine1 || null,
+                addressLine2: user.volunteerProfile.addressLine2 || null,
+                city: user.volunteerProfile.city || null,
+                state: user.volunteerProfile.state || null,
+                postalCode: user.volunteerProfile.postalCode || null,
+                latitude: typeof user.volunteerProfile.latitude === 'number' ? user.volunteerProfile.latitude : null,
+                longitude: typeof user.volunteerProfile.longitude === 'number' ? user.volunteerProfile.longitude : null,
+                bloodGroup: user.volunteerProfile.bloodGroup || null,
+                occupation: user.volunteerProfile.occupation || null,
+                documentUrls: user.volunteerProfile.documentUrls || [],
+                submittedAt: user.volunteerProfile.submittedAt || null,
+              }
+            : null,
+          passwordStatus: 'Stored securely and not viewable',
           status: user.status || 'pending',
           approvedBy: user.approvedBy ? String(user.approvedBy) : null,
           approvedAt: user.approvedAt || null,

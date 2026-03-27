@@ -4,6 +4,7 @@ import { connectDb } from '@/lib/server/db'
 import { authenticateRequest, assertRole } from '@/lib/server/auth'
 import { User } from '@/lib/server/models/User'
 import { createActivityLog } from '@/lib/server/services/activity-log'
+import { escapeRegex, normalizeIndianPhone } from '@/lib/server/users'
 
 export async function GET(req: NextRequest) {
   try {
@@ -20,10 +21,18 @@ export async function GET(req: NextRequest) {
       query.approvalStatus = status
     }
     if (search) {
+      const normalizedPhone = normalizeIndianPhone(search)
+      const escapedSearch = escapeRegex(search)
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search.replace(/[^\d]/g, ''), $options: 'i' } },
+        { name: { $regex: escapedSearch, $options: 'i' } },
+        { email: { $regex: escapedSearch, $options: 'i' } },
+        { phone: { $regex: normalizedPhone || escapedSearch, $options: 'i' } },
+        { userId: { $regex: escapedSearch, $options: 'i' } },
+        { vehicleType: { $regex: escapedSearch, $options: 'i' } },
+        { vehicleNumber: { $regex: escapedSearch, $options: 'i' } },
+        { licenseNumber: { $regex: escapedSearch, $options: 'i' } },
+        { 'driverProfile.vehicleNumber': { $regex: escapedSearch, $options: 'i' } },
+        { emergencyContact: { $regex: normalizedPhone || escapedSearch, $options: 'i' } },
       ]
     }
 
@@ -37,12 +46,25 @@ export async function GET(req: NextRequest) {
           email: driver.email,
           phone: driver.phone || null,
           vehicleType: driver.vehicleType || null,
+          vehicleNumber: driver.vehicleNumber || driver.driverProfile?.vehicleNumber || null,
+          licenseNumber: driver.licenseNumber || null,
           emergencyContact: driver.emergencyContact || null,
           approved: driver.approved,
           approvalStatus: driver.approvalStatus || 'pending',
           available: driver.available,
+          availabilityStatus: driver.driverProfile?.availabilityStatus || (driver.available ? 'Available' : 'Offline'),
+          rating: typeof driver.driverProfile?.rating === 'number' ? driver.driverProfile.rating : 5,
+          totalRides: typeof driver.driverProfile?.totalRides === 'number' ? driver.driverProfile.totalRides : 0,
+          earnings: typeof driver.driverProfile?.earnings === 'number' ? driver.driverProfile.earnings : 0,
           currentLat: driver.available ? driver.currentLat ?? null : null,
           currentLng: driver.available ? driver.currentLng ?? null : null,
+          currentLocation:
+            driver.available && Array.isArray(driver.currentLocation?.coordinates)
+              ? {
+                  lng: driver.currentLocation.coordinates[0],
+                  lat: driver.currentLocation.coordinates[1],
+                }
+              : null,
           lastSeen: driver.lastSeen ?? null,
           createdAt: driver.createdAt,
         })),
@@ -71,13 +93,20 @@ export async function PATCH(req: NextRequest) {
 
     const update =
       action === 'approve'
-        ? { approved: true, approvalStatus: 'approved', available: false }
+        ? {
+            approved: true,
+            approvalStatus: 'approved',
+            available: false,
+            'driverProfile.availabilityStatus': 'Offline',
+          }
         : {
             approved: false,
             approvalStatus: 'rejected',
             available: false,
             currentLat: undefined,
             currentLng: undefined,
+            currentLocation: undefined,
+            'driverProfile.availabilityStatus': 'Offline',
           }
 
     const driver = await User.findOneAndUpdate(

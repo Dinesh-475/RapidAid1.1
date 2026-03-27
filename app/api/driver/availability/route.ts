@@ -21,8 +21,16 @@ export async function GET(req: NextRequest) {
           available: driver.available,
           approved: driver.approved,
           approvalStatus: driver.approvalStatus,
+          availabilityStatus: driver.driverProfile?.availabilityStatus || (driver.available ? 'Available' : 'Offline'),
           currentLat: driver.currentLat ?? null,
           currentLng: driver.currentLng ?? null,
+          currentLocation:
+            Array.isArray(driver.currentLocation?.coordinates) && driver.currentLocation.coordinates.length === 2
+              ? {
+                  lng: driver.currentLocation.coordinates[0],
+                  lat: driver.currentLocation.coordinates[1],
+                }
+              : null,
           lastSeen: driver.lastSeen ?? null,
         },
       },
@@ -66,13 +74,32 @@ export async function PATCH(req: NextRequest) {
     if (driver.available && hasCoordinates) {
       driver.currentLat = currentLat
       driver.currentLng = currentLng
+      driver.currentLocation = {
+        type: 'Point',
+        coordinates: [currentLng, currentLat],
+      }
       driver.lastSeen = new Date()
     }
 
     if (!driver.available) {
       driver.currentLat = undefined
       driver.currentLng = undefined
+      driver.currentLocation = undefined
       driver.lastSeen = new Date()
+    }
+
+    driver.driverProfile = {
+      vehicleCategory: driver.vehicleType || driver.driverProfile?.vehicleCategory,
+      vehicleNumber: driver.vehicleNumber || driver.driverProfile?.vehicleNumber,
+      rating: driver.driverProfile?.rating ?? 5,
+      totalRides: driver.driverProfile?.totalRides ?? 0,
+      earnings: driver.driverProfile?.earnings ?? 0,
+      availabilityStatus: driver.available ? 'Available' : 'Offline',
+      alertPreferences: {
+        browser: driver.driverProfile?.alertPreferences?.browser ?? true,
+        beep: driver.driverProfile?.alertPreferences?.beep ?? true,
+      },
+      lastAlertedAt: driver.driverProfile?.lastAlertedAt,
     }
 
     await driver.save()
@@ -83,6 +110,7 @@ export async function PATCH(req: NextRequest) {
         driverId: String(driver._id),
         name: driver.name || 'SOS Driver',
         available: driver.available,
+        availabilityStatus: driver.driverProfile?.availabilityStatus || (driver.available ? 'Available' : 'Offline'),
         currentLat: driver.available ? driver.currentLat ?? null : null,
         currentLng: driver.available ? driver.currentLng ?? null : null,
         lastSeen: driver.lastSeen ?? null,
@@ -97,8 +125,16 @@ export async function PATCH(req: NextRequest) {
           available: driver.available,
           approved: driver.approved,
           approvalStatus: driver.approvalStatus,
+          availabilityStatus: driver.driverProfile?.availabilityStatus || (driver.available ? 'Available' : 'Offline'),
           currentLat: driver.currentLat ?? null,
           currentLng: driver.currentLng ?? null,
+          currentLocation:
+            driver.available && Array.isArray(driver.currentLocation?.coordinates)
+              ? {
+                  lng: driver.currentLocation.coordinates[0],
+                  lat: driver.currentLocation.coordinates[1],
+                }
+              : null,
           lastSeen: driver.lastSeen ?? null,
         },
       },

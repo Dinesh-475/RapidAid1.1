@@ -28,6 +28,22 @@ export function isValidEmail(email: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 }
 
+export function normalizeVehicleNumber(input: string | null | undefined) {
+  return String(input || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+}
+
+export function isValidVehicleNumber(input: string) {
+  const normalized = normalizeVehicleNumber(input)
+  return /^[A-Z0-9 -]{6,16}$/.test(normalized)
+}
+
+export function escapeRegex(input: string) {
+  return String(input || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 export function buildUserId(role: string, phone: string, date = new Date()) {
   const yyyy = String(date.getFullYear())
   const mm = String(date.getMonth() + 1).padStart(2, '0')

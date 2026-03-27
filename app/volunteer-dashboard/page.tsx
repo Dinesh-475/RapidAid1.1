@@ -1,7 +1,7 @@
 'use client'
 
 import PrivateRoute from '@/components/PrivateRoute'
-import VolunteerDashboard from '@/pages/VolunteerDashboard'
+import VolunteerDashboard from '@/components/dashboard/VolunteerDashboard'
 
 export default function VolunteerDashboardRoute() {
   return (
@@ -10,4 +10,3 @@ export default function VolunteerDashboardRoute() {
     </PrivateRoute>
   )
 }
-

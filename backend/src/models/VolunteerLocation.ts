@@ -14,4 +14,9 @@ const VolunteerLocationSchema = new Schema<IVolunteerLocation>({
   timestamp: { type: Date, default: Date.now },
 })
 
+// ✅ PHASE 1 – Query indexes for responder location lookups
+VolunteerLocationSchema.index({ volunteerId: 1, timestamp: -1 })
+VolunteerLocationSchema.index({ timestamp: -1 })
+VolunteerLocationSchema.index({ lat: 1, lng: 1 })
+
 export default model<IVolunteerLocation>('VolunteerLocation', VolunteerLocationSchema)

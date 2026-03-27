@@ -1,20 +1,20 @@
 'use client'
 
 import { useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
 import { getAccessToken } from '@/lib/auth'
 
 export default function PrivateRoute({ allowedRoles, children }) {
   const { isAuthenticated, role, isLoading } = useAuth()
+  const router = useRouter()
   const hasAccessToken = getAccessToken()
 
   useEffect(() => {
     if (!isLoading && (!isAuthenticated || !hasAccessToken)) {
-      // Router-agnostic redirect for role-protected routes.
-      // In a real app, prefer cookie-based auth + router-native redirects.
-      window.location.replace('/auth/login')
+      router.replace('/auth/login')
     }
-  }, [hasAccessToken, isAuthenticated, isLoading])
+  }, [hasAccessToken, isAuthenticated, isLoading, router])
 
   if (isLoading) {
     return (

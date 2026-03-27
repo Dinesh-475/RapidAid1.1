@@ -1,27 +1,43 @@
-// src/middleware/authenticate.ts
-import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
+import { type Request, type Response, type NextFunction } from 'express'
+import jwt from 'jsonwebtoken'
 
-interface JwtPayload {
-  id: string;
-  role: 'user' | 'volunteer' | 'admin';
+// ✅ PHASE 1 – Backend auth middleware aligned with frontend JWT shape
+type JwtPayload = {
+  sub?: string
+  id?: string
+  role?: string
 }
 
 export interface AuthRequest extends Request {
-  user?: { id: string; role: string };
+  user?: { id: string; role: string }
 }
 
 export default function authenticate(req: AuthRequest, res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization;
+  const authHeader = req.headers.authorization
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ message: 'Missing or invalid Authorization header' });
+    res.status(401).json({ message: 'Missing or invalid Authorization header' })
+    return
   }
-  const token = authHeader.split(' ')[1];
+
+  const token = authHeader.split(' ')[1]
+  const secret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET
+  if (!secret) {
+    res.status(500).json({ message: 'Missing JWT secret configuration' })
+    return
+  }
+
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET!) as JwtPayload;
-    req.user = { id: payload.id, role: payload.role };
-    next();
-  } catch (err) {
-    return res.status(401).json({ message: 'Invalid token' });
+    const payload = jwt.verify(token, secret) as JwtPayload
+    const id = String(payload.sub || payload.id || '').trim()
+    const role = String(payload.role || '').trim().toLowerCase()
+    if (!id || !role) {
+      res.status(401).json({ message: 'Invalid token payload' })
+      return
+    }
+
+    req.user = { id, role }
+    next()
+  } catch {
+    res.status(401).json({ message: 'Invalid token' })
   }
 }

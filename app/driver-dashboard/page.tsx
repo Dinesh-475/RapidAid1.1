@@ -1,7 +1,7 @@
 'use client'
 
 import PrivateRoute from '@/components/PrivateRoute'
-import DriverDashboard from '@/pages/DriverDashboard'
+import DriverDashboard from '@/components/dashboard/DriverDashboard'
 
 export default function DriverDashboardRoute() {
   return (

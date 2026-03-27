@@ -1,6 +1,6 @@
 'use client'
 
-import VolunteerDashboard from '@/pages/VolunteerDashboard'
+import VolunteerDashboard from '@/components/dashboard/VolunteerDashboard'
 
 export default function DriverDashboard() {
   return <VolunteerDashboard />

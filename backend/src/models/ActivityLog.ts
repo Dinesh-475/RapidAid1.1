@@ -1,6 +1,6 @@
 import { Schema, model, type Types } from 'mongoose'
 
-export type ActorType = 'User' | 'Volunteer' | 'Admin';
+export type ActorType = 'User' | 'Volunteer' | 'Admin'
 export type ActionType =
   | 'sos_sent'
   | 'sos_accepted'
@@ -9,7 +9,7 @@ export type ActionType =
   | 'user_created'
   | 'user_deleted'
   | 'volunteer_created'
-  | 'volunteer_deleted';
+  | 'volunteer_deleted'
 
 export interface IActivityLog {
   actor_id: Types.ObjectId
@@ -30,5 +30,10 @@ const ActivityLogSchema = new Schema<IActivityLog>({
   lng: { type: Number },
   timestamp: { type: Date, default: Date.now },
 })
+
+// ✅ PHASE 1 – Audit log indexes for admin timelines and filtering
+ActivityLogSchema.index({ actor_id: 1, timestamp: -1 })
+ActivityLogSchema.index({ actor_type: 1, action: 1, timestamp: -1 })
+ActivityLogSchema.index({ target_id: 1, timestamp: -1 })
 
 export default model<IActivityLog>('ActivityLog', ActivityLogSchema)

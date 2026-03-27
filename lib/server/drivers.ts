@@ -29,6 +29,54 @@ export async function findNearbyAvailableDrivers({
   radiusMeters?: number
   limit?: number
 }) {
+  try {
+    const geoDrivers = await User.find({
+      role: 'Driver',
+      approved: true,
+      approvalStatus: 'approved',
+      available: true,
+      currentLocation: {
+        $near: {
+          $geometry: {
+            type: 'Point',
+            coordinates: [lng, lat],
+          },
+          $maxDistance: radiusMeters,
+        },
+      },
+    } as any)
+      .select(
+        'name phone vehicleType vehicleNumber currentLat currentLng currentLocation lastSeen available approved approvalStatus driverProfile',
+      )
+      .limit(limit)
+      .lean()
+
+    if (geoDrivers.length > 0) {
+      return geoDrivers.map((driver) => {
+        const locationCoordinates = Array.isArray(driver.currentLocation?.coordinates)
+          ? driver.currentLocation.coordinates
+          : null
+        const currentLng = Number(locationCoordinates?.[0] ?? driver.currentLng)
+        const currentLat = Number(locationCoordinates?.[1] ?? driver.currentLat)
+        const distanceMeters = haversineMeters(lat, lng, currentLat, currentLng)
+
+        return {
+          id: String(driver._id),
+          name: driver.name || 'SOS Driver',
+          phone: driver.phone || null,
+          vehicleType: driver.vehicleType || driver.driverProfile?.vehicleCategory || null,
+          vehicleNumber: driver.vehicleNumber || driver.driverProfile?.vehicleNumber || null,
+          currentLat,
+          currentLng,
+          lastSeen: driver.lastSeen || null,
+          distanceMeters,
+        }
+      })
+    }
+  } catch {
+    // Fall back to legacy latitude/longitude fields when geo queries are unavailable.
+  }
+
   const drivers = await User.find({
     role: 'Driver',
     approved: true,
@@ -37,7 +85,7 @@ export async function findNearbyAvailableDrivers({
     currentLat: { $type: 'number' },
     currentLng: { $type: 'number' },
   } as any)
-    .select('name phone vehicleType currentLat currentLng lastSeen available approved approvalStatus')
+    .select('name phone vehicleType vehicleNumber currentLat currentLng lastSeen available approved approvalStatus driverProfile')
     .lean()
 
   return drivers
@@ -50,7 +98,8 @@ export async function findNearbyAvailableDrivers({
         id: String(driver._id),
         name: driver.name || 'SOS Driver',
         phone: driver.phone || null,
-        vehicleType: driver.vehicleType || null,
+        vehicleType: driver.vehicleType || driver.driverProfile?.vehicleCategory || null,
+        vehicleNumber: driver.vehicleNumber || driver.driverProfile?.vehicleNumber || null,
         currentLat,
         currentLng,
         lastSeen: driver.lastSeen || null,

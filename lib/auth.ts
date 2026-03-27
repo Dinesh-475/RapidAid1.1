@@ -25,7 +25,31 @@ const STORAGE_KEY = 'rapidaid_auth' // legacy (user object)
 const TOKEN_KEY = 'rapidaid_token'
 const ROLE_KEY = 'rapidaid_role'
 const ADMIN_VERIFICATION_KEY = 'rapidaid_admin_verification'
+const STORAGE_RESET_MARKER_KEY = 'rapidaid_storage_reset_version'
+const STORAGE_RESET_VERSION = '2026-03-27-full-reset-1'
+const LAST_KNOWN_LOCATION_KEY = 'rapidaid_last_known_location'
 const JWT_PATTERN = /^[A-Za-z0-9-_]+\.[A-Za-z0-9-_]+\.[A-Za-z0-9-_]+$/
+
+function clearClientDataKeys() {
+  if (typeof window === 'undefined') return
+
+  localStorage.removeItem(STORAGE_KEY)
+  localStorage.removeItem(TOKEN_KEY)
+  localStorage.removeItem(ROLE_KEY)
+  localStorage.removeItem(ADMIN_VERIFICATION_KEY)
+  localStorage.removeItem('rapidaid_driver_profile')
+  localStorage.removeItem('rapidaid_user_phone')
+  localStorage.removeItem(LAST_KNOWN_LOCATION_KEY)
+}
+
+function ensureStorageReset() {
+  if (typeof window === 'undefined') return
+  const currentVersion = localStorage.getItem(STORAGE_RESET_MARKER_KEY)
+  if (currentVersion === STORAGE_RESET_VERSION) return
+
+  clearClientDataKeys()
+  localStorage.setItem(STORAGE_RESET_MARKER_KEY, STORAGE_RESET_VERSION)
+}
 
 export function normalizeRole(role: string | null | undefined): UserRole | null {
   if (!role) return null
@@ -47,6 +71,7 @@ export function getRoleHomePath(role: string | null | undefined): string {
 
 export function getAccessToken(): string | null {
   if (typeof window === 'undefined') return null
+  ensureStorageReset()
 
   const token = localStorage.getItem(TOKEN_KEY)?.trim() || ''
   if (!token) return null
@@ -61,6 +86,7 @@ export function getAccessToken(): string | null {
 
 export function saveAuth(user: User) {
   if (typeof window !== 'undefined') {
+    ensureStorageReset()
     const role = normalizeRole(user.role)
     if (!role) {
       throw new Error('Invalid user role')
@@ -74,6 +100,7 @@ export function saveAuth(user: User) {
 
 export function getAuth(): User | null {
   if (typeof window === 'undefined') return null
+  ensureStorageReset()
 
   const token = getAccessToken()
   const stored = localStorage.getItem(STORAGE_KEY)
@@ -95,17 +122,13 @@ export function getAuth(): User | null {
 
 export function clearAuth() {
   if (typeof window !== 'undefined') {
-    localStorage.removeItem(STORAGE_KEY)
-    localStorage.removeItem(TOKEN_KEY)
-    localStorage.removeItem(ROLE_KEY)
-    localStorage.removeItem(ADMIN_VERIFICATION_KEY)
-    localStorage.removeItem('rapidaid_driver_profile')
-    localStorage.removeItem('rapidaid_user_phone')
+    clearClientDataKeys()
   }
 }
 
 export function saveAdminVerification(verification: AdminVerification) {
   if (typeof window !== 'undefined') {
+    ensureStorageReset()
     // Store only serializable data
     localStorage.setItem(
       ADMIN_VERIFICATION_KEY,
@@ -121,6 +144,7 @@ export function saveAdminVerification(verification: AdminVerification) {
 
 export function getAdminVerification(): Partial<AdminVerification> | null {
   if (typeof window === 'undefined') return null
+  ensureStorageReset()
   const stored = localStorage.getItem(ADMIN_VERIFICATION_KEY)
   return stored ? JSON.parse(stored) : null
 }

@@ -29,9 +29,18 @@ export async function GET(req: NextRequest) {
           approved: user.approved,
           approvalStatus: user.approvalStatus,
           available: user.available,
+          currentLocation:
+            Array.isArray(user.currentLocation?.coordinates) && user.currentLocation.coordinates.length === 2
+              ? {
+                  lng: user.currentLocation.coordinates[0],
+                  lat: user.currentLocation.coordinates[1],
+                }
+              : null,
           currentLat: user.currentLat ?? null,
           currentLng: user.currentLng ?? null,
           lastSeen: user.lastSeen ?? null,
+          volunteerProfile: user.volunteerProfile || null,
+          driverProfile: user.driverProfile || null,
           role: user.role.toLowerCase(),
         },
       },
@@ -56,6 +65,11 @@ export async function PATCH(req: NextRequest) {
     if (typeof body?.licenseNumber === 'string') updates.licenseNumber = body.licenseNumber.trim()
     if (typeof body?.emergencyContact === 'string') updates.emergencyContact = body.emergencyContact.trim()
     if (typeof body?.available === 'boolean') updates.available = body.available
+    if (typeof body?.vehicleType === 'string') updates['driverProfile.vehicleCategory'] = body.vehicleType.trim().toLowerCase()
+    if (typeof body?.vehicleNumber === 'string') updates['driverProfile.vehicleNumber'] = body.vehicleNumber.trim().toUpperCase()
+    if (typeof body?.available === 'boolean') {
+      updates['driverProfile.availabilityStatus'] = body.available ? 'Available' : 'Offline'
+    }
 
     const user = await User.findByIdAndUpdate(actor.id, { $set: updates }, { new: true }).lean()
     if (!user) {
@@ -79,9 +93,18 @@ export async function PATCH(req: NextRequest) {
           approved: user.approved,
           approvalStatus: user.approvalStatus,
           available: user.available,
+          currentLocation:
+            Array.isArray(user.currentLocation?.coordinates) && user.currentLocation.coordinates.length === 2
+              ? {
+                  lng: user.currentLocation.coordinates[0],
+                  lat: user.currentLocation.coordinates[1],
+                }
+              : null,
           currentLat: user.currentLat ?? null,
           currentLng: user.currentLng ?? null,
           lastSeen: user.lastSeen ?? null,
+          volunteerProfile: user.volunteerProfile || null,
+          driverProfile: user.driverProfile || null,
           role: user.role.toLowerCase(),
         },
       },

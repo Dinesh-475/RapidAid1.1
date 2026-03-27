@@ -1,10 +1,17 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { useAuth } from '@/hooks/useAuth'
 import { VolunteersMap } from '@/components/emergency/VolunteersMap'
 import { getNearbyHospitals } from '@/lib/HospitalService'
 import { getAccessToken } from '@/lib/auth'
+import {
+  getBrowserNotificationPermission,
+  requestBrowserNotificationPermission,
+  showBrowserNotification,
+} from '@/lib/browser-notifications'
+import { playEmergencyBeep, primeEmergencyAudio } from '@/lib/emergency-alert'
 import { getSosStatusLabel, normalizeSosStatus } from '@/lib/sos'
 
 function haversineKm(a, b) {
@@ -35,9 +42,13 @@ export default function VolunteerDashboard() {
   const [routeSummary, setRouteSummary] = useState(null)
   const [selectedHospital, setSelectedHospital] = useState(null)
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)
+  const [notificationPermission, setNotificationPermission] = useState('default')
+  const [isArmingAlerts, setIsArmingAlerts] = useState(false)
   const locationPostRef = useRef({ inFlight: false })
   const latestLocationRef = useRef(null)
   const driverPresenceRef = useRef({ lastSentAt: 0, inFlight: false })
+  const alertedOpenSosIdRef = useRef(null)
+  const ignoredSosIdsRef = useRef(new Set())
 
   const responderLabel = user?.role === 'driver' ? 'Driver' : 'Volunteer'
   const responderDescription =
@@ -48,6 +59,10 @@ export default function VolunteerDashboard() {
   useEffect(() => {
     latestLocationRef.current = myLocation
   }, [myLocation])
+
+  useEffect(() => {
+    setNotificationPermission(getBrowserNotificationPermission())
+  }, [])
 
   useEffect(() => {
     let mounted = true
@@ -110,6 +125,7 @@ export default function VolunteerDashboard() {
               ...item,
               distanceKm: haversineKm([currentLocation.lat, currentLocation.lng], [item.lat, item.lng]),
             }))
+            .filter((item) => !ignoredSosIdsRef.current.has(item._id))
             .sort((a, b) => a.distanceKm - b.distanceKm)
         }
 
@@ -128,6 +144,67 @@ export default function VolunteerDashboard() {
       clearInterval(intervalId)
     }
   }, [isAvailable])
+
+  const armEmergencyAlerts = async () => {
+    setIsArmingAlerts(true)
+    try {
+      const [permission] = await Promise.all([
+        requestBrowserNotificationPermission(),
+        primeEmergencyAudio(),
+      ])
+      setNotificationPermission(permission)
+      if (permission === 'granted') {
+        toast.success(`${responderLabel} alerts are ready`, {
+          description: 'You will hear a beep and receive a browser notification for nearby SOS requests.',
+        })
+        return
+      }
+
+      toast.message('Browser alerts were not enabled', {
+        description: 'You can still accept SOS requests on this screen, but system notifications may stay muted.',
+      })
+    } finally {
+      setIsArmingAlerts(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!openSOS?._id || isAvailable === false) return
+    if (alertedOpenSosIdRef.current === openSOS._id) return
+
+    alertedOpenSosIdRef.current = openSOS._id
+
+    void (async () => {
+      const isDriver = user?.role === 'driver'
+      await playEmergencyBeep({ repeat: isDriver ? 4 : 2, frequency: isDriver ? 980 : 820 })
+
+      const distanceLabel =
+        typeof openSOS.distanceKm === 'number' ? `${openSOS.distanceKm.toFixed(2)} km away` : 'near your live location'
+
+      const notified = showBrowserNotification({
+        title: isDriver ? 'EMERGENCY RIDE REQUEST' : 'New SOS assist request',
+        body: `Patient needs help ${distanceLabel}. Open RapidAid to accept now.`,
+        tag: `rapid-aid-sos-${openSOS._id}`,
+        url: user?.role === 'driver' ? '/driver-dashboard' : '/volunteer-dashboard',
+      })
+
+      if (notified) {
+        toast.warning(isDriver ? 'Emergency ride request received' : 'New SOS request received', {
+          description: `A nearby patient is requesting help ${distanceLabel}.`,
+        })
+      }
+    })()
+  }, [isAvailable, openSOS, responderLabel, user?.role])
+
+  const ignoreOpenSOS = () => {
+    if (openSOS?._id) {
+      ignoredSosIdsRef.current.add(openSOS._id)
+      toast.message('Request ignored for now', {
+        description: 'RapidAid will keep watching for the next nearby emergency.',
+      })
+    }
+    setOpenSOS(null)
+  }
 
   useEffect(() => {
     if (typeof navigator === 'undefined') return
@@ -355,6 +432,9 @@ export default function VolunteerDashboard() {
     if (!res.ok) throw new Error(data?.error?.message || 'Failed to accept SOS')
     setAssignedSOS(data.item)
     setOpenSOS(null)
+    toast.success(`${responderLabel} assigned`, {
+      description: 'Live navigation is ready and the patient can now track your arrival.',
+    })
   }
 
   const updateRideStatus = async (endpoint, body, fallbackMessage) => {
@@ -462,20 +542,40 @@ export default function VolunteerDashboard() {
                     </p>
                   ) : null}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void toggleAvailability()}
-                  disabled={isSavingAvailability}
-                  className={`rounded-full border px-4 py-2 text-sm transition-colors ${
-                    isAvailable
-                      ? 'border-green-500/40 bg-green-500/10 text-green-200'
-                      : 'border-white/15 bg-white/5 text-white/70'
-                  }`}
-                >
-                  {isSavingAvailability ? 'Saving...' : isAvailable ? 'Available for SOS' : 'Off duty'}
-                </button>
+                <div className="flex flex-col items-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void toggleAvailability()}
+                    disabled={isSavingAvailability}
+                    className={`rounded-full border px-4 py-2 text-sm transition-colors ${
+                      isAvailable
+                        ? 'border-green-500/40 bg-green-500/10 text-green-200'
+                        : 'border-white/15 bg-white/5 text-white/70'
+                    }`}
+                  >
+                    {isSavingAvailability ? 'Saving...' : isAvailable ? 'Available for SOS' : 'Off duty'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void armEmergencyAlerts()}
+                    disabled={isArmingAlerts}
+                    className="rounded-full border border-sky-500/35 bg-sky-500/10 px-4 py-2 text-xs text-sky-100 transition-colors hover:bg-sky-500/20 disabled:opacity-60"
+                  >
+                    {isArmingAlerts
+                      ? 'Enabling alerts...'
+                      : notificationPermission === 'granted'
+                        ? 'Alerts enabled'
+                        : 'Enable alerts'}
+                  </button>
+                </div>
               </div>
             </div>
+
+            {!myLocation ? (
+              <div className="rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4 text-sm text-sky-100">
+                Live location is still syncing. Keep this dashboard open and allow precise location access so nearby SOS requests and ETA routing stay accurate.
+              </div>
+            ) : null}
 
             {error ? (
               <div className="bg-red-500/10 border border-red-500/30 rounded-2xl p-4 text-red-300 text-sm">
@@ -484,22 +584,40 @@ export default function VolunteerDashboard() {
             ) : null}
 
             {!assignedSOS && openSOS ? (
-              <div className="bg-white/5 border border-white/10 rounded-2xl p-6">
-                <p className="text-xs uppercase tracking-[0.24em] text-white/45">Nearby request</p>
-                <h2 className="text-xl font-semibold mt-2">SOS ready for pickup</h2>
+              <div className="rounded-2xl border border-amber-400/30 bg-gradient-to-br from-amber-500/12 via-red-500/10 to-white/5 p-6 shadow-[0_18px_60px_rgba(249,115,22,0.12)]">
+                <p className="text-xs uppercase tracking-[0.24em] text-amber-100/80">
+                  {user?.role === 'driver' ? 'Emergency ride request' : 'Nearby emergency assist'}
+                </p>
+                <h2 className="mt-2 text-xl font-semibold">
+                  {user?.role === 'driver' ? 'EMERGENCY RIDE REQUEST' : 'SOS ready for pickup'}
+                </h2>
                 <p className="text-white/60 text-sm mt-3">
                   Patient location: {openSOS.lat.toFixed(5)}, {openSOS.lng.toFixed(5)}
                 </p>
                 <p className="text-white/60 text-sm mt-1">
                   Distance: {typeof openSOS.distanceKm === 'number' ? `${openSOS.distanceKm.toFixed(2)} km away` : 'Calculating from your live location'}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => acceptOpenSOS().catch((e) => setError(e instanceof Error ? e.message : 'Accept failed'))}
-                  className="mt-4 px-4 py-2 rounded-lg bg-green-500/20 hover:bg-green-500/30 border border-green-500/40 text-green-200 transition-colors"
-                >
-                  Accept SOS
-                </button>
+                <p className="mt-2 text-xs text-amber-100/70">
+                  {notificationPermission === 'granted'
+                    ? 'Browser notification and alert beep are active for this request.'
+                    : 'Enable alerts above to get browser notifications and the emergency beep.'}
+                </p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => acceptOpenSOS().catch((e) => setError(e instanceof Error ? e.message : 'Accept failed'))}
+                    className="rounded-lg border border-green-500/40 bg-green-500/20 px-4 py-2 text-green-200 transition-colors hover:bg-green-500/30"
+                  >
+                    Accept SOS
+                  </button>
+                  <button
+                    type="button"
+                    onClick={ignoreOpenSOS}
+                    className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-white/75 transition-colors hover:border-white/30"
+                  >
+                    Ignore for now
+                  </button>
+                </div>
               </div>
             ) : !assignedSOS ? (
               <div className="bg-white/5 border border-white/10 rounded-2xl p-6">

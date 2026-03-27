@@ -15,3 +15,9 @@ node_modules
 .DS_Store
 tsconfig.tsbuildinfo
 .data/
+public/uploads/*
+!public/uploads/.gitkeep
+!public/uploads/profiles/.gitkeep
+!public/uploads/volunteer-documents/.gitkeep
+!public/uploads/driver-documents/.gitkeep
+!public/uploads/registrations/.gitkeep

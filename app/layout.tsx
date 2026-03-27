@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { Bebas_Neue, DM_Sans, DM_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
+import { Toaster as SonnerToaster } from 'sonner'
 import './globals.css'
 import { Toaster } from '@/components/ui/toaster'
 
@@ -64,6 +65,19 @@ export default function RootLayout({
           <Analytics />
         </div>
         <Toaster />
+        <SonnerToaster
+          position="top-right"
+          richColors
+          closeButton
+          theme="dark"
+          toastOptions={{
+            style: {
+              background: 'rgba(10,10,10,0.96)',
+              color: '#fff',
+              border: '1px solid rgba(255,255,255,0.12)',
+            },
+          }}
+        />
         <div aria-hidden className="ra-noise" />
       </body>
     </html>

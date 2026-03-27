@@ -1,7 +1,7 @@
 'use client'
 
 import PrivateRoute from '@/components/PrivateRoute'
-import UserDashboard from '@/pages/UserDashboard'
+import UserDashboard from '@/components/dashboard/UserDashboard'
 
 export default function UserDashboardRoute() {
   return (
@@ -10,4 +10,3 @@ export default function UserDashboardRoute() {
     </PrivateRoute>
   )
 }
-
