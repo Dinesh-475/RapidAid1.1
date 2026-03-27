@@ -3,6 +3,7 @@ import bcrypt from 'bcrypt'
 import jwt from 'jsonwebtoken'
 import { connectDb } from '@/lib/server/db'
 import { User } from '@/lib/server/models/User'
+import { getLoginBlockMessage, normalizeIndianPhone } from '@/lib/server/users'
 
 function toLowerRole(role: string) {
   return role.toLowerCase()
@@ -23,6 +24,7 @@ export async function POST(req: NextRequest) {
     const identifier = String(body?.identifier || '').trim().toLowerCase()
     const password = String(body?.password || '')
     const requestedRole = typeof body?.role === 'string' ? toLowerRole(body.role) : null
+    const normalizedPhone = normalizeIndianPhone(identifier)
 
     if (!identifier || !password) {
       return NextResponse.json(
@@ -34,7 +36,7 @@ export async function POST(req: NextRequest) {
     const user = await User.findOne({
       $or: [
         { email: identifier },
-        { phone: identifier.replace(/[^\d]/g, '') },
+        { phone: normalizedPhone },
       ],
     })
     if (!user) {
@@ -60,6 +62,30 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    const effectiveStatus =
+      user.status || (user.approvalStatus === 'approved' || user.approved ? 'approved' : 'pending')
+    const loginBlockMessage = getLoginBlockMessage(effectiveStatus)
+    if (loginBlockMessage) {
+      return NextResponse.json(
+        { error: { code: 'FORBIDDEN', message: loginBlockMessage } },
+        { status: 403 },
+      )
+    }
+
+    const ip = req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || undefined
+    const userAgent = req.headers.get('user-agent') || undefined
+    user.lastSeen = new Date()
+    const nextLoginHistory = [
+      ...((user.loginHistory || []).map((entry) => ({
+        loggedInAt: entry.loggedInAt,
+        ip: entry.ip,
+        userAgent: entry.userAgent,
+      })) as Array<{ loggedInAt: Date; ip?: string; userAgent?: string }>),
+      { loggedInAt: new Date(), ip, userAgent },
+    ].slice(-5)
+    user.set('loginHistory', nextLoginHistory)
+    await user.save()
+
     const accessToken = jwt.sign(
       {
         sub: String(user._id),
@@ -79,18 +105,33 @@ export async function POST(req: NextRequest) {
         role,
         user: {
           id: String(user._id),
+          userId: user.userId,
           email: user.email,
           phone: user.phone,
           name: user.name,
           vehicleType: user.vehicleType,
           vehicleNumber: user.vehicleNumber,
+          licenseNumber: user.licenseNumber,
+          photos: user.photos || [],
+          emergencyContact: user.emergencyContact,
+          status: user.status,
+          approved: user.approved,
+          approvalStatus: user.approvalStatus,
+          available: user.available,
+          currentLat: user.currentLat ?? null,
+          currentLng: user.currentLng ?? null,
+          lastSeen: user.lastSeen ?? null,
           role,
         },
       },
       { status: 200 },
     )
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Login failed'
+    const rawMessage = error instanceof Error ? error.message : 'Login failed'
+    const message =
+      /auth|mongodb|connect/i.test(rawMessage)
+        ? 'Login service is unavailable right now. Please verify the database connection and try again.'
+        : rawMessage
     return NextResponse.json({ error: { code: 'REQUEST_FAILED', message } }, { status: 400 })
   }
 }

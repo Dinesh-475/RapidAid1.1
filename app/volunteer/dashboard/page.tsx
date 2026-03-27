@@ -196,7 +196,7 @@ export default function VolunteerDashboardPage() {
   return (
     <div className="min-h-screen bg-black">
       {/* Sidebar */}
-      <Sidebar activeTab={activeTab} onTabChange={setActiveTab} />
+      <Sidebar activeTab={activeTab} onTabChange={(tab) => setActiveTab(tab as typeof activeTab)} />
 
       {/* Main Content */}
       <main className="md:ml-80">
@@ -272,7 +272,7 @@ export default function VolunteerDashboardPage() {
           ].map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => setActiveTab(tab.id as typeof activeTab)}
               className={`flex flex-col items-center gap-1 py-2 px-3 rounded-lg transition-all ${
                 activeTab === tab.id
                   ? 'bg-red-primary/20 text-red-primary'

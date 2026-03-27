@@ -15,6 +15,7 @@ export default function Home() {
       user: getRoleHomePath('user'),
       admin: getRoleHomePath('admin'),
       volunteer: getRoleHomePath('volunteer'),
+      driver: getRoleHomePath('driver'),
     }),
     [],
   )

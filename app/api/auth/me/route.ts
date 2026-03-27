@@ -16,11 +16,22 @@ export async function GET(req: NextRequest) {
       {
         user: {
           id: String(user._id),
+          userId: user.userId,
           email: user.email,
           phone: user.phone,
           name: user.name,
           vehicleType: user.vehicleType,
           vehicleNumber: user.vehicleNumber,
+          licenseNumber: user.licenseNumber,
+          photos: user.photos || [],
+          emergencyContact: user.emergencyContact,
+          status: user.status,
+          approved: user.approved,
+          approvalStatus: user.approvalStatus,
+          available: user.available,
+          currentLat: user.currentLat ?? null,
+          currentLng: user.currentLng ?? null,
+          lastSeen: user.lastSeen ?? null,
           role: user.role.toLowerCase(),
         },
       },
@@ -38,10 +49,13 @@ export async function PATCH(req: NextRequest) {
     await connectDb()
     const body = await req.json()
 
-    const updates: Record<string, string> = {}
+    const updates: Record<string, string | boolean> = {}
     if (typeof body?.phone === 'string') updates.phone = body.phone.trim()
     if (typeof body?.vehicleType === 'string') updates.vehicleType = body.vehicleType.trim()
     if (typeof body?.vehicleNumber === 'string') updates.vehicleNumber = body.vehicleNumber.trim()
+    if (typeof body?.licenseNumber === 'string') updates.licenseNumber = body.licenseNumber.trim()
+    if (typeof body?.emergencyContact === 'string') updates.emergencyContact = body.emergencyContact.trim()
+    if (typeof body?.available === 'boolean') updates.available = body.available
 
     const user = await User.findByIdAndUpdate(actor.id, { $set: updates }, { new: true }).lean()
     if (!user) {
@@ -52,11 +66,22 @@ export async function PATCH(req: NextRequest) {
       {
         user: {
           id: String(user._id),
+          userId: user.userId,
           email: user.email,
           phone: user.phone,
           name: user.name,
           vehicleType: user.vehicleType,
           vehicleNumber: user.vehicleNumber,
+          licenseNumber: user.licenseNumber,
+          photos: user.photos || [],
+          emergencyContact: user.emergencyContact,
+          status: user.status,
+          approved: user.approved,
+          approvalStatus: user.approvalStatus,
+          available: user.available,
+          currentLat: user.currentLat ?? null,
+          currentLng: user.currentLng ?? null,
+          lastSeen: user.lastSeen ?? null,
           role: user.role.toLowerCase(),
         },
       },
@@ -67,4 +92,3 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: { code: 'UNAUTHORIZED', message } }, { status: 401 })
   }
 }
-

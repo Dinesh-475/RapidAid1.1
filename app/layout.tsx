@@ -2,7 +2,6 @@ import type { Metadata } from 'next'
 import { Bebas_Neue, DM_Sans, DM_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import './globals.css'
-import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster } from '@/components/ui/toaster'
 
 const syne = Bebas_Neue({
@@ -54,16 +53,18 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" className={`${syne.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}>
-      <body className="font-sans antialiased">
-        <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
-          <div className="relative z-[1]">
-            {children}
-            <Analytics />
-          </div>
-          <Toaster />
-          <div aria-hidden className="ra-noise" />
-        </ThemeProvider>
+    <html
+      lang="en"
+      className={`${syne.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}
+      style={{ colorScheme: 'dark' }}
+    >
+      <body className="bg-black font-sans antialiased text-white">
+        <div className="relative z-[1]">
+          {children}
+          <Analytics />
+        </div>
+        <Toaster />
+        <div aria-hidden className="ra-noise" />
       </body>
     </html>
   )

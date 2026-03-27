@@ -14,7 +14,7 @@ export function LiveIncidentMap({
   hospitals,
 }: {
   patient: LatLngExpression
-  volunteer: LatLngExpression
+  volunteer?: LatLngExpression | null
   volunteerKey: string
   hospitals?: Array<{ placeId: string; name: string; lat: number; lng: number }>
 }) {
@@ -31,13 +31,15 @@ export function LiveIncidentMap({
       />
 
       <MapOverlayPin variant="patient" latLng={patient} label="Patient" pinColor="red" />
-      <MapOverlayPin
-        key={volunteerKey}
-        variant="volunteer"
-        latLng={volunteer}
-        label="Volunteer"
-        pinColor="brighter"
-      />
+      {volunteer ? (
+        <MapOverlayPin
+          key={volunteerKey}
+          variant="volunteer"
+          latLng={volunteer}
+          label="Volunteer"
+          pinColor="brighter"
+        />
+      ) : null}
 
       {(hospitals || []).slice(0, 5).map((h) => (
         <MapOverlayPin
@@ -154,4 +156,3 @@ function MapOverlayPin({
     </motion.div>
   )
 }
-

@@ -5,10 +5,10 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
 
 const messages = [
-  'Locating volunteers within 10km...',
-  'AI analyzing injury severity...',
-  'Contacting nearest hospital...',
-  'Dispatching first responder...',
+  'Capturing the most accurate location available...',
+  'Preparing the triage workspace...',
+  'Matching the nearest hospitals...',
+  'Opening the live emergency screen...',
 ]
 
 interface DispatchLoadingProps {
@@ -53,7 +53,7 @@ export function DispatchLoading({ onComplete }: DispatchLoadingProps) {
         <div className="w-32 h-32 rounded-full border-4 border-red-primary flex items-center justify-center relative">
           <motion.div
             animate={{ rotate: 360 }}
-            transition={{ repeat: Infinity, duration: 2, linear: true }}
+            transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}
             className="absolute inset-0 rounded-full border-4 border-transparent border-t-red-bright border-r-red-bright"
           />
           <motion.div
@@ -88,7 +88,7 @@ export function DispatchLoading({ onComplete }: DispatchLoadingProps) {
       </div>
 
       {/* Status Text */}
-      <p className="font-dm-sans text-sm text-gray-400">Emergency dispatch in progress...</p>
+      <p className="font-dm-sans text-sm text-gray-400">Preparing emergency response...</p>
     </div>
   )
 }

@@ -4,10 +4,78 @@ import { connectDb } from '@/lib/server/db'
 import { authenticateRequest, assertRole } from '@/lib/server/auth'
 import { User } from '@/lib/server/models/User'
 import { createActivityLog } from '@/lib/server/services/activity-log'
+import { getApprovalFlags, normalizeIndianPhone } from '@/lib/server/users'
+
+export async function GET(req: NextRequest) {
+  try {
+    const actor = authenticateRequest(req)
+    assertRole(actor, ['admin'])
+    await connectDb()
+
+    const { searchParams } = new URL(req.url)
+    const search = String(searchParams.get('search') || '').trim()
+    const role = String(searchParams.get('role') || 'all').trim().toLowerCase()
+    const status = String(searchParams.get('status') || 'all').trim().toLowerCase()
+
+    const query: Record<string, unknown> = {}
+    if (role !== 'all') {
+      const roleMap: Record<string, string> = {
+        user: 'User',
+        driver: 'Driver',
+        volunteer: 'Volunteer',
+        admin: 'Admin',
+      }
+      if (roleMap[role]) query.role = roleMap[role]
+    }
+    if (status !== 'all') {
+      query.status = status
+    }
+    if (search) {
+      const normalizedPhone = normalizeIndianPhone(search)
+      query.$or = [
+        { name: { $regex: search, $options: 'i' } },
+        { email: { $regex: search, $options: 'i' } },
+        { userId: { $regex: search, $options: 'i' } },
+        { phone: { $regex: normalizedPhone || search, $options: 'i' } },
+      ]
+    }
+
+    const users = await User.find(query).sort({ createdAt: -1 }).lean()
+    return NextResponse.json(
+      {
+        items: users.map((user) => ({
+          id: String(user._id),
+          userId: user.userId,
+          role: user.role.toLowerCase(),
+          name: user.name,
+          phone: user.phone,
+          email: user.email,
+          vehicleType: user.vehicleType || null,
+          licenseNumber: user.licenseNumber || null,
+          emergencyContact: user.emergencyContact || null,
+          photos: user.photos || [],
+          status: user.status || 'pending',
+          approvedBy: user.approvedBy ? String(user.approvedBy) : null,
+          approvedAt: user.approvedAt || null,
+          createdAt: user.createdAt,
+          lastSeen: user.lastSeen || null,
+          loginHistory: user.loginHistory || [],
+          currentLat: user.available ? user.currentLat ?? null : null,
+          currentLng: user.available ? user.currentLng ?? null : null,
+          available: user.available,
+        })),
+      },
+      { status: 200 },
+    )
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to load users'
+    return NextResponse.json({ error: { code: 'REQUEST_FAILED', message } }, { status: 400 })
+  }
+}
 
 /**
  * POST /api/admin/users
- * Admin creates user/volunteer/admin and activity is logged.
+ * Admin creates user/volunteer/driver/admin and activity is logged.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -21,15 +89,21 @@ export async function POST(req: NextRequest) {
     const role = String(body?.role || '')
     const name = String(body?.name || '')
 
-    if (!email || !password || !['User', 'Admin', 'Volunteer'].includes(role)) {
+    if (!email || !password || !['User', 'Admin', 'Volunteer', 'Driver'].includes(role)) {
       return NextResponse.json({ error: { code: 'BAD_REQUEST', message: 'Invalid request payload.' } }, { status: 400 })
     }
 
     const created = await User.create({ email, password, role, name })
+    const actionByRole: Record<string, string> = {
+      Volunteer: 'volunteer_created',
+      Driver: 'driver_created',
+      Admin: 'admin_created',
+      User: 'user_created',
+    }
 
     await createActivityLog({
       actor: { id: actor.id, actorType: actor.actorType },
-      action: role === 'Volunteer' ? 'volunteer_created' : 'user_created',
+      action: actionByRole[role] || 'user_created',
       targetId: String(created._id),
       targetModel: 'User',
     })
@@ -41,9 +115,79 @@ export async function POST(req: NextRequest) {
   }
 }
 
+export async function PATCH(req: NextRequest) {
+  try {
+    const actor = authenticateRequest(req)
+    assertRole(actor, ['admin'])
+    await connectDb()
+
+    const body = await req.json().catch(() => ({}))
+    const id = String(body?.id || '')
+    const action = String(body?.action || '').toLowerCase()
+
+    if (!id || !mongoose.Types.ObjectId.isValid(id) || !['approve', 'reject', 'block'].includes(action)) {
+      return NextResponse.json({ error: { code: 'BAD_REQUEST', message: 'Valid id and action are required.' } }, { status: 400 })
+    }
+
+    const nextStatus = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'blocked'
+    const approvalFlags = getApprovalFlags(nextStatus)
+    const $set: Record<string, unknown> = {
+      status: nextStatus,
+      approved: approvalFlags.approved,
+      approvalStatus: approvalFlags.approvalStatus,
+      available: false,
+    }
+    const $unset: Record<string, 1> = {}
+
+    if (action === 'approve') {
+      $set.approvedBy = new mongoose.Types.ObjectId(actor.id)
+      $set.approvedAt = new Date()
+    } else {
+      $unset.approvedBy = 1
+      $unset.approvedAt = 1
+      $unset.currentLat = 1
+      $unset.currentLng = 1
+    }
+
+    const updateDoc = Object.keys($unset).length > 0 ? { $set, $unset } : { $set }
+    const updated = await User.findByIdAndUpdate(id, updateDoc, { new: true }).lean()
+    if (!updated) {
+      return NextResponse.json({ error: { code: 'NOT_FOUND', message: 'User not found.' } }, { status: 404 })
+    }
+
+    await createActivityLog({
+      actor: { id: actor.id, actorType: actor.actorType },
+      action: action === 'approve' ? 'user_approved' : action === 'reject' ? 'user_rejected' : 'user_blocked',
+      targetId: String(updated._id),
+      targetModel: 'User',
+    })
+
+    return NextResponse.json(
+      {
+        item: {
+          id: String(updated._id),
+          userId: updated.userId,
+          status: updated.status,
+          approvalStatus: updated.approvalStatus,
+          approved: updated.approved,
+          available: updated.available,
+          approvedBy: updated.approvedBy ? String(updated.approvedBy) : null,
+          approvedAt: updated.approvedAt || null,
+          currentLat: updated.available ? updated.currentLat ?? null : null,
+          currentLng: updated.available ? updated.currentLng ?? null : null,
+        },
+      },
+      { status: 200 },
+    )
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to update user'
+    return NextResponse.json({ error: { code: 'REQUEST_FAILED', message } }, { status: 400 })
+  }
+}
+
 /**
  * DELETE /api/admin/users?id=<userId>
- * Admin deletes user/volunteer/admin and activity is logged.
+ * Admin deletes user/volunteer/driver/admin and activity is logged.
  */
 export async function DELETE(req: NextRequest) {
   try {
@@ -62,9 +206,16 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: { code: 'NOT_FOUND', message: 'User not found.' } }, { status: 404 })
     }
 
+    const actionByRole: Record<string, string> = {
+      Volunteer: 'volunteer_deleted',
+      Driver: 'driver_deleted',
+      Admin: 'admin_deleted',
+      User: 'user_deleted',
+    }
+
     await createActivityLog({
       actor: { id: actor.id, actorType: actor.actorType },
-      action: deleted.role === 'Volunteer' ? 'volunteer_deleted' : 'user_deleted',
+      action: actionByRole[String(deleted.role)] || 'user_deleted',
       targetId: String(deleted._id),
       targetModel: 'User',
     })
@@ -75,4 +226,3 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: { code: 'REQUEST_FAILED', message } }, { status: 400 })
   }
 }
-

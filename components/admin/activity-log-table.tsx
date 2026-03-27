@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { getAccessToken } from '@/lib/auth'
 
 type ActivityItem = {
   _id: string
@@ -25,7 +26,7 @@ export function ActivityLogTable() {
         setIsLoading(true)
         setError(null)
 
-        const token = localStorage.getItem('rapidaid_token')
+        const token = getAccessToken()
         const res = await fetch('/api/activities?limit=50', {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
           signal: controller.signal,
@@ -88,4 +89,3 @@ export function ActivityLogTable() {
     </div>
   )
 }
-

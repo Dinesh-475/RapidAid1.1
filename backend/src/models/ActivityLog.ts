@@ -1,5 +1,4 @@
-// src/models/ActivityLog.ts
-import { Schema, model, Document } from 'mongoose';
+import { Schema, model, type Types } from 'mongoose'
 
 export type ActorType = 'User' | 'Volunteer' | 'Admin';
 export type ActionType =
@@ -12,24 +11,24 @@ export type ActionType =
   | 'volunteer_created'
   | 'volunteer_deleted';
 
-export interface IActivityLog extends Document {
-  actor_id: string; // reference to User/Volunteer/Admin
-  actor_type: ActorType;
-  action: ActionType;
-  target_id?: string; // e.g., SOSRequest ID
-  lat?: number;
-  lng?: number;
-  timestamp: Date;
+export interface IActivityLog {
+  actor_id: Types.ObjectId
+  actor_type: ActorType
+  action: ActionType
+  target_id?: Types.ObjectId
+  lat?: number
+  lng?: number
+  timestamp: Date
 }
 
 const ActivityLogSchema = new Schema<IActivityLog>({
-  actor_id: { type: Schema.Types.ObjectId, required: true },
+  actor_id: { type: Schema.Types.ObjectId as any, required: true },
   actor_type: { type: String, enum: ['User', 'Volunteer', 'Admin'], required: true },
   action: { type: String, required: true },
-  target_id: { type: Schema.Types.ObjectId },
+  target_id: { type: Schema.Types.ObjectId as any },
   lat: { type: Number },
   lng: { type: Number },
   timestamp: { type: Date, default: Date.now },
-});
+})
 
-export default model<IActivityLog>('ActivityLog', ActivityLogSchema);
+export default model<IActivityLog>('ActivityLog', ActivityLogSchema)

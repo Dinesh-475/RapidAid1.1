@@ -39,8 +39,7 @@ export async function createActivityLog({
     sos_owner_id: sosOwnerId ? new mongoose.Types.ObjectId(sosOwnerId) : undefined,
     lat,
     lng,
-  })
+  } as any)
 
   return doc
 }
-

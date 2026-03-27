@@ -7,12 +7,12 @@ import { VolunteerLocation } from '@/lib/server/models/VolunteerLocation'
 
 /**
  * POST /api/volunteer/location
- * Volunteer updates location for an accepted SOS.
+ * Volunteer/driver updates location for an accepted SOS.
  */
 export async function POST(req: NextRequest) {
   try {
     const actor = authenticateRequest(req)
-    assertRole(actor, ['volunteer'])
+    assertRole(actor, ['volunteer', 'driver'])
     await connectDb()
 
     const body = await req.json()
@@ -38,9 +38,9 @@ export async function POST(req: NextRequest) {
         { status: 403 },
       )
     }
-    if (!['accepted', 'arrived'].includes(sos.status)) {
+    if (!['assigned', 'arrived_pickup', 'en_route_hospital', 'accepted', 'arrived'].includes(sos.status)) {
       return NextResponse.json(
-        { error: { code: 'CONFLICT', message: 'Location updates are allowed only for active SOS requests.' } },
+        { error: { code: 'CONFLICT', message: 'Location updates are allowed only for active ride phases.' } },
         { status: 409 },
       )
     }
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
       {
         sos_id: new mongoose.Types.ObjectId(sosId),
         volunteer_id: new mongoose.Types.ObjectId(actor.id),
-      },
+      } as any,
       { $set: { lat, lng } },
       { new: true, upsert: true },
     )

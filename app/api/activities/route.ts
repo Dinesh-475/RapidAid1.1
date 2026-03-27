@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
       if (to) (query.timestamp as Record<string, Date>).$lte = new Date(to)
     }
 
-    const items = await ActivityLog.find(query).sort({ timestamp: -1 }).limit(limit).lean()
+    const items = await ActivityLog.find(query as any).sort({ timestamp: -1 }).limit(limit).lean()
     return NextResponse.json({ items }, { status: 200 })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unauthorized'
@@ -51,4 +51,3 @@ export async function GET(req: NextRequest) {
     )
   }
 }
-

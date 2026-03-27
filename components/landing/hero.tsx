@@ -5,7 +5,7 @@ import { ArrowRight, Zap, Stethoscope, Hospital, Clock } from 'lucide-react'
 import Link from 'next/link'
 
 export function Hero() {
-  const containerVariants = {
+  const containerVariants: any = {
     hidden: { opacity: 0 },
     visible: {
       opacity: 1,
@@ -16,14 +16,14 @@ export function Hero() {
     },
   }
 
-  const itemVariants = {
+  const itemVariants: any = {
     hidden: { opacity: 0, y: 40 },
     visible: {
       opacity: 1,
       y: 0,
       transition: {
         duration: 0.8,
-        ease: 'easeOut',
+        ease: [0.22, 1, 0.36, 1],
       },
     },
   }

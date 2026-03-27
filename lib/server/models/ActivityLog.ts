@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType } from 'mongoose'
 
-const actorTypeEnum = ['User', 'Volunteer', 'Admin'] as const
+const actorTypeEnum = ['User', 'Volunteer', 'Driver', 'Admin'] as const
 
 const activityLogSchema = new Schema(
   {
@@ -31,4 +31,3 @@ export type ActivityLogDocument = InferSchemaType<typeof activityLogSchema> & {
 export const ActivityLog =
   (mongoose.models.ActivityLog as mongoose.Model<ActivityLogDocument>) ||
   mongoose.model<ActivityLogDocument>('ActivityLog', activityLogSchema)
-

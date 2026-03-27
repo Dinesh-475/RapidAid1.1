@@ -1,10 +1,18 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { DispatchLoading } from '@/components/emergency/dispatch-loading'
-import { StepActiveIncident } from '@/components/emergency/step-active-incident'
 import { SosButton } from '@/components/emergency/sos-button'
+import { StepActiveIncident } from '@/components/emergency/step-active-incident'
+import { toast } from '@/components/ui/use-toast'
+import { getAccessToken } from '@/lib/auth'
+import {
+  buildInjuryDetailsFromTriage,
+  buildTriagePayload,
+  createInitialTriageFormState,
+} from '@/lib/triage'
+import type { SelectedHospitalSnapshot, TriageFormState } from '@/types/triage'
 
 type Step = 'sos' | 'dispatch' | 'incident'
 
@@ -20,139 +28,390 @@ interface InjuryData {
   symptoms: string[]
 }
 
+type ResolvedLocation = {
+  lat: number
+  lng: number
+  accuracy: number
+  source: 'gps' | 'network' | 'cached'
+}
+
+const LAST_KNOWN_LOCATION_KEY = 'rapidaid_last_known_location'
+const GEO_PERMISSION_DENIED = 1
+const GEO_POSITION_UNAVAILABLE = 2
+const GEO_TIMEOUT = 3
+
+function isValidCoordinate(lat: number, lng: number) {
+  return Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
+}
+
+function asGeolocationError(value: unknown): GeolocationPositionError | null {
+  if (typeof value !== 'object' || value === null) return null
+  const maybe = value as { code?: unknown; message?: unknown }
+  if (typeof maybe.code !== 'number' || typeof maybe.message !== 'string') return null
+  return value as GeolocationPositionError
+}
+
+function geolocationErrorToMessage(error: GeolocationPositionError | null) {
+  if (!error) return 'Unable to detect your location. Please retry.'
+  if (error.code === GEO_PERMISSION_DENIED) {
+    return 'Location permission is blocked. Allow location for localhost and retry.'
+  }
+  if (error.code === GEO_POSITION_UNAVAILABLE) {
+    return 'Location source unavailable. Turn on Wi-Fi/GPS and retry.'
+  }
+  if (error.code === GEO_TIMEOUT) {
+    return 'Location request timed out. Retry once while staying on this page.'
+  }
+  return error.message || 'Unable to detect your location. Please retry.'
+}
+
+function saveLastKnownLocation(lat: number, lng: number, accuracy: number) {
+  if (typeof window === 'undefined' || !isValidCoordinate(lat, lng)) return
+  try {
+    localStorage.setItem(
+      LAST_KNOWN_LOCATION_KEY,
+      JSON.stringify({
+        lat,
+        lng,
+        accuracy: Math.max(1, Math.round(accuracy)),
+        timestamp: Date.now(),
+      }),
+    )
+  } catch {
+    // Ignore storage write failures.
+  }
+}
+
+function readLastKnownLocation(maxAgeMs = 30 * 60 * 1000): ResolvedLocation | null {
+  if (typeof window === 'undefined') return null
+
+  try {
+    const raw = localStorage.getItem(LAST_KNOWN_LOCATION_KEY)
+    if (!raw) return null
+
+    const parsed = JSON.parse(raw) as {
+      lat?: number
+      lng?: number
+      accuracy?: number
+      timestamp?: number
+    }
+
+    if (!Number.isFinite(parsed.lat) || !Number.isFinite(parsed.lng)) return null
+    if (!isValidCoordinate(Number(parsed.lat), Number(parsed.lng))) return null
+    if (!Number.isFinite(parsed.timestamp)) return null
+    if (Date.now() - Number(parsed.timestamp) > maxAgeMs) return null
+
+    return {
+      lat: Number(parsed.lat),
+      lng: Number(parsed.lng),
+      accuracy: Math.max(1, Math.round(Number(parsed.accuracy) || 250)),
+      source: 'cached',
+    }
+  } catch {
+    return null
+  }
+}
+
+function getCurrentPositionOnce(options: PositionOptions): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, options)
+  })
+}
+
+async function getBestAccuratePosition(): Promise<ResolvedLocation> {
+  if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+    throw new Error('Geolocation is not available on this device.')
+  }
+
+  let lastGeoError: GeolocationPositionError | null = null
+
+  try {
+    const highAccuracyPosition = await new Promise<GeolocationPosition>((resolve, reject) => {
+      let bestPosition: GeolocationPosition | null = null
+      let settled = false
+      let watchId: number | null = null
+      let timeoutId: ReturnType<typeof setTimeout> | null = null
+
+      const finish = (position: GeolocationPosition | null, error?: GeolocationPositionError | null) => {
+        if (settled) return
+        settled = true
+        if (watchId !== null) navigator.geolocation.clearWatch(watchId)
+        if (timeoutId) clearTimeout(timeoutId)
+
+        if (position) {
+          resolve(position)
+          return
+        }
+        reject(error || new Error('Unable to detect your exact location.'))
+      }
+
+      watchId = navigator.geolocation.watchPosition(
+        (position) => {
+          if (!bestPosition || position.coords.accuracy < bestPosition.coords.accuracy) {
+            bestPosition = position
+          }
+          if (position.coords.accuracy <= 25) {
+            finish(position)
+          }
+        },
+        (error) => {
+          lastGeoError = error
+          if (error.code === GEO_PERMISSION_DENIED) {
+            finish(null, error)
+          }
+        },
+        {
+          enableHighAccuracy: true,
+          maximumAge: 0,
+          timeout: 20000,
+        },
+      )
+
+      timeoutId = setTimeout(() => finish(bestPosition, lastGeoError), 18000)
+    })
+
+    const lat = highAccuracyPosition.coords.latitude
+    const lng = highAccuracyPosition.coords.longitude
+    const accuracy = Math.max(1, Math.round(highAccuracyPosition.coords.accuracy))
+    saveLastKnownLocation(lat, lng, accuracy)
+    return { lat, lng, accuracy, source: 'gps' }
+  } catch (error) {
+    const geoError = asGeolocationError(error)
+    if (geoError) lastGeoError = geoError
+  }
+
+  try {
+    const balancedPosition = await getCurrentPositionOnce({
+      enableHighAccuracy: false,
+      maximumAge: 120000,
+      timeout: 12000,
+    })
+
+    const lat = balancedPosition.coords.latitude
+    const lng = balancedPosition.coords.longitude
+    const accuracy = Math.max(1, Math.round(balancedPosition.coords.accuracy))
+    saveLastKnownLocation(lat, lng, accuracy)
+    return { lat, lng, accuracy, source: 'network' }
+  } catch (error) {
+    const geoError = asGeolocationError(error)
+    if (geoError) lastGeoError = geoError
+  }
+
+  const cached = readLastKnownLocation()
+  if (cached) return cached
+
+  throw new Error(geolocationErrorToMessage(lastGeoError))
+}
+
+function buildLocationAddress(location: ResolvedLocation) {
+  const base = `${location.lat.toFixed(6)}, ${location.lng.toFixed(6)} (±${location.accuracy}m)`
+  if (location.source === 'cached') return `${base} | last known location`
+  if (location.source === 'network') return `${base} | network-assisted`
+  return base
+}
+
+async function pushUserLocationToActiveSOS(sosId: string, lat: number, lng: number) {
+  const token = getAccessToken()
+  await fetch(`/api/sos/${sosId}/location`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ lat, lng }),
+  })
+}
+
+function attemptPhoneDial() {
+  if (typeof window === 'undefined') return
+  const link = document.createElement('a')
+  link.href = 'tel:112'
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+}
+
 export default function EmergencyPage() {
   const [currentStep, setCurrentStep] = useState<Step>('sos')
   const [locationData, setLocationData] = useState<LocationData | null>(null)
-  const [injuryData, setInjuryData] = useState<InjuryData | null>(null)
   const [activeSosId, setActiveSosId] = useState<string | null>(null)
+  const [selectedHospital, setSelectedHospital] = useState<SelectedHospitalSnapshot | null>(null)
+  const [triageForm, setTriageForm] = useState<TriageFormState>(() => createInitialTriageFormState())
+  const [isTriageValid, setIsTriageValid] = useState(false)
+  const [showTriageErrors, setShowTriageErrors] = useState(false)
   const [isCapturing, setIsCapturing] = useState(false)
+  const [isCalling112, setIsCalling112] = useState(false)
   const [error, setError] = useState('')
+  const locationSyncRef = useRef({ lastSentAt: 0, inFlight: false })
 
-  const mockPredictInjury = useMemo(() => {
-    const map: Array<InjuryData> = [
-      {
-        injuryType: 'heart_attack',
-        description: 'Chest pain and possible cardiac distress',
-        symptoms: ['chest_pain', 'not_responding'],
-      },
-      {
-        injuryType: 'road_accident',
-        description: 'Vehicle collision with trauma signs',
-        symptoms: ['heavy_bleeding', 'unconscious'],
-      },
-      {
-        injuryType: 'burns',
-        description: 'Thermal injury with visible burns',
-        symptoms: ['burns_visible'],
-      },
-      {
-        injuryType: 'fall_injury',
-        description: 'Fall with suspected fractures or shock',
-        symptoms: ['broken_bones'],
-      },
-      {
-        injuryType: 'choking',
-        description: 'Possible airway obstruction',
-        symptoms: ['breathing_difficulty'],
-      },
-      {
-        injuryType: 'stroke',
-        description: 'Sudden neurological symptoms',
-        symptoms: ['seizure'],
-      },
-      {
-        injuryType: 'drowning',
-        description: 'Submersion injury with breathing difficulty',
-        symptoms: ['breathing_difficulty', 'not_responding'],
-      },
-      {
-        injuryType: 'other',
-        description: 'Unspecified emergency',
-        symptoms: [],
-      },
-    ]
-    return () => map[Math.floor(Math.random() * map.length)]
-  }, [])
+  const injuryData = useMemo<InjuryData>(() => buildInjuryDetailsFromTriage(triageForm), [triageForm])
 
-  const handleSOS = async () => {
+  const handlePrepareEmergency = async () => {
     if (isCapturing) return
     setIsCapturing(true)
     setError('')
-    try {
-      const getPosition = () =>
-        new Promise<GeolocationPosition>((resolve, reject) => {
-          if (!('geolocation' in navigator)) return reject(new Error('No geolocation'))
-          navigator.geolocation.getCurrentPosition(resolve, reject, {
-            enableHighAccuracy: true,
-            timeout: 5000,
-            maximumAge: 0,
-          })
-        })
 
-      const pos = await getPosition()
-      const lat = pos.coords.latitude
-      const lng = pos.coords.longitude
+    try {
+      const location = await getBestAccuratePosition()
       setLocationData({
-        lat,
-        lng,
-        address: `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+        lat: location.lat,
+        lng: location.lng,
+        address: buildLocationAddress(location),
       })
-      await createSOS(lat, lng)
-      setInjuryData(mockPredictInjury())
       setCurrentStep('dispatch')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to send SOS')
-      // Fallback coords for hackathon demo
-      setLocationData({
-        lat: 12.9716,
-        lng: 77.5946,
-        address: 'Demo location (fallback coordinates)',
-      })
-      await createSOS(12.9716, 77.5946).catch(() => undefined)
-      setInjuryData(mockPredictInjury())
-      setCurrentStep('dispatch')
+    } catch (nextError) {
+      setError(nextError instanceof Error ? nextError.message : 'Unable to detect your location')
     } finally {
       setIsCapturing(false)
     }
   }
 
-  const createSOS = async (lat: number, lng: number) => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('rapidaid_token') : null
-    const existingPhone = typeof window !== 'undefined' ? localStorage.getItem('rapidaid_user_phone') : null
-    const phone =
-      existingPhone ||
-      (typeof window !== 'undefined'
-        ? window.prompt('Enter your mobile number so volunteer can call you:', '') || ''
-        : '')
-    if (typeof window !== 'undefined' && phone) {
-      localStorage.setItem('rapidaid_user_phone', phone)
-    }
+  const createSOS = async (payload: ReturnType<typeof buildTriagePayload>) => {
+    const token = getAccessToken()
+    const storedPhone = typeof window !== 'undefined' ? localStorage.getItem('rapidaid_user_phone') : null
 
-    const res = await fetch('/api/sos', {
+    const response = await fetch('/api/sos', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: JSON.stringify({ lat, lng, phone }),
+      body: JSON.stringify({
+        lat: payload.location.lat,
+        lng: payload.location.lng,
+        phone: storedPhone || undefined,
+        notes: payload.notes,
+        triage: payload,
+      }),
+      keepalive: true,
     })
-    const data = await res.json()
-    if (!res.ok) {
+
+    const data = await response.json()
+    if (!response.ok) {
       throw new Error(data?.error?.message || 'Unable to create SOS request.')
     }
+
     setActiveSosId(data?.item?._id || null)
+    return data
+  }
+
+  const handleCall112 = async () => {
+    setShowTriageErrors(true)
+
+    if (!isTriageValid) {
+      toast({
+        title: 'Complete patient details first',
+        description: 'Fill the required triage fields before calling 112.',
+      })
+      return
+    }
+
+    if (isCalling112) return
+
+    const triagePayload = buildTriagePayload({
+      value: triageForm,
+      location: locationData
+        ? { lat: locationData.lat, lng: locationData.lng, address: locationData.address }
+        : { lat: null, lng: null, address: null },
+      selectedHospital,
+    })
+
+    if (!locationData) {
+      toast({
+        title: 'Location not available yet, still calling 112',
+        description: 'Emergency sync will continue with a null location payload.',
+      })
+    }
+
+    setIsCalling112(true)
+    window.setTimeout(() => {
+      attemptPhoneDial()
+    }, 0)
+
+    try {
+      if (!activeSosId) {
+        await createSOS(triagePayload)
+      }
+
+      toast({
+        title: 'Calling 112 and notifying responders',
+        description: 'Triage details and live location were sent to the SOS backend.',
+      })
+    } catch (nextError) {
+      toast({
+        title: '112 call started, but data sync failed',
+        description:
+          nextError instanceof Error
+            ? nextError.message
+            : 'Responders were not synced successfully. Please keep the phone call active.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsCalling112(false)
+    }
   }
 
   const handleLoadingComplete = () => {
     setCurrentStep('incident')
   }
 
+  useEffect(() => {
+    if (!activeSosId || typeof navigator === 'undefined' || !('geolocation' in navigator)) return
+
+    let cancelled = false
+    const sendLatest = async (lat: number, lng: number, accuracy: number) => {
+      if (!isValidCoordinate(lat, lng) || cancelled) return
+
+      const accuracyMeters = Math.max(1, Math.round(accuracy))
+      saveLastKnownLocation(lat, lng, accuracyMeters)
+      setLocationData({
+        lat,
+        lng,
+        address: `${lat.toFixed(6)}, ${lng.toFixed(6)} (±${accuracyMeters}m)`,
+      })
+
+      const now = Date.now()
+      if (locationSyncRef.current.inFlight || now - locationSyncRef.current.lastSentAt < 2500) {
+        return
+      }
+
+      locationSyncRef.current.lastSentAt = now
+      locationSyncRef.current.inFlight = true
+      try {
+        await pushUserLocationToActiveSOS(activeSosId, lat, lng)
+      } catch {
+        // Keep the UI responsive even if network/database is temporarily unavailable.
+      } finally {
+        locationSyncRef.current.inFlight = false
+      }
+    }
+
+    const watchId = navigator.geolocation.watchPosition(
+      (position) => {
+        void sendLatest(position.coords.latitude, position.coords.longitude, position.coords.accuracy)
+      },
+      () => {
+        // Ignore background watch errors here; the emergency call can continue.
+      },
+      {
+        enableHighAccuracy: true,
+        maximumAge: 0,
+        timeout: 10000,
+      },
+    )
+
+    return () => {
+      cancelled = true
+      navigator.geolocation.clearWatch(watchId)
+    }
+  }, [activeSosId])
+
   return (
-    <div className="min-h-screen bg-black overflow-hidden">
-      {/* Ambient red ops glow */}
+    <div className="min-h-screen overflow-hidden bg-black">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,45,45,0.08),transparent_55%)]" />
       {error ? (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-red-500/10 border border-red-500/30 text-red-300 rounded-xl px-4 py-2 text-sm">
+        <div className="fixed left-1/2 top-4 z-50 -translate-x-1/2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2 text-sm text-red-300">
           {error}
         </div>
       ) : null}
@@ -166,7 +425,7 @@ export default function EmergencyPage() {
             exit={{ opacity: 0, y: -18 }}
             transition={{ duration: 0.35 }}
           >
-            <SosButton onTrigger={handleSOS} disabled={isCapturing} />
+            <SosButton onTrigger={handlePrepareEmergency} disabled={isCapturing} loading={isCapturing} />
           </motion.div>
         )}
 
@@ -179,13 +438,13 @@ export default function EmergencyPage() {
             transition={{ duration: 0.35 }}
           >
             <div className="min-h-screen">
-              <SosButton onTrigger={handleSOS} disabled />
+              <SosButton onTrigger={handlePrepareEmergency} disabled loading />
             </div>
             <DispatchLoading onComplete={handleLoadingComplete} />
           </motion.div>
         )}
 
-        {currentStep === 'incident' && locationData && injuryData && (
+        {currentStep === 'incident' && locationData && (
           <motion.div
             key="incident"
             initial={{ opacity: 0, y: 20 }}
@@ -193,8 +452,20 @@ export default function EmergencyPage() {
             exit={{ opacity: 0, y: -20 }}
             transition={{ duration: 0.35 }}
           >
-            <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-              <StepActiveIncident location={locationData} injuryDetails={injuryData} sosId={activeSosId} />
+            <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8">
+              <StepActiveIncident
+                location={locationData}
+                injuryDetails={injuryData}
+                sosId={activeSosId}
+                triageForm={triageForm}
+                showTriageErrors={showTriageErrors}
+                isTriageValid={isTriageValid}
+                isCalling112={isCalling112}
+                onTriageChange={setTriageForm}
+                onTriageValidChange={setIsTriageValid}
+                onCall112={handleCall112}
+                onSelectedHospitalChange={setSelectedHospital}
+              />
             </div>
           </motion.div>
         )}

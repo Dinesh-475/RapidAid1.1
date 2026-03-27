@@ -17,7 +17,12 @@ const navItems = [
   { id: 'history', label: 'Incident History', icon: Clipboard },
   { id: 'profile', label: 'Profile', icon: User },
   { id: 'settings', label: 'Settings', icon: Settings },
-]
+] as Array<{
+  id: string
+  label: string
+  icon: typeof Bell
+  badge?: string | number
+}>
 
 export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
   const [isAvailable, setIsAvailable] = useState(true)

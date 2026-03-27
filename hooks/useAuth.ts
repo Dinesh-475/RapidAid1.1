@@ -7,10 +7,10 @@ import {
   AuthState,
   saveAuth,
   getAuth,
+  getAccessToken,
   clearAuth,
   validateIdentifier,
   validatePassword,
-  generateUserId,
   normalizeRole,
 } from '@/lib/auth'
 
@@ -45,64 +45,47 @@ export function useAuth() {
       throw new Error('Password must be at least 6 characters')
     }
 
-    try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier, password, role: selectedRole }),
-      })
-      const data = await res.json()
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, password, role: selectedRole }),
+    })
+    const data = await res.json()
 
-      if (!res.ok) {
-        throw new Error(data?.error?.message || 'Login failed')
-      }
-
-      const apiRole = normalizeRole(data?.role)
-      if (!apiRole) {
-        throw new Error('Invalid role returned by server')
-      }
-
-      const userFromApi: User = {
-        id: data?.user?.id || generateUserId(),
-        email: data?.user?.email || identifier,
-        name: data?.user?.name || (identifier.includes('@') ? identifier.split('@')[0] : identifier),
-        role: apiRole,
-      }
-
-      saveAuth(userFromApi)
-      if (data?.accessToken && typeof window !== 'undefined') {
-        localStorage.setItem('rapidaid_token', data.accessToken)
-      }
-
-      setAuth({
-        user: userFromApi,
-        isAuthenticated: true,
-        isLoading: false,
-      })
-
-      return userFromApi
-    } catch (error) {
-      // fallback to local-mode login if API is unavailable
-      if (!(error instanceof TypeError)) {
-        throw error
-      }
+    if (!res.ok) {
+      throw new Error(data?.error?.message || 'Login failed')
     }
 
-    const user: User = {
-      id: generateUserId(),
-      email: identifier,
-      role: selectedRole,
-      name: identifier.includes('@') ? identifier.split('@')[0] : identifier,
+    const apiRole = normalizeRole(data?.role)
+    if (!apiRole) {
+      throw new Error('Invalid role returned by server')
+    }
+    if (!data?.user?.id) {
+      throw new Error('Invalid user returned by server')
     }
 
-    saveAuth(user)
+    const userFromApi: User = {
+      id: data?.user?.id,
+      email: data?.user?.email || identifier,
+      name: data?.user?.name || (identifier.includes('@') ? identifier.split('@')[0] : identifier),
+      role: apiRole,
+    }
+
+    if (data?.accessToken && typeof window !== 'undefined') {
+      localStorage.setItem('rapidaid_token', data.accessToken)
+    }
+    if (!getAccessToken()) {
+      throw new Error('Login succeeded but no valid session token was returned')
+    }
+    saveAuth(userFromApi)
+
     setAuth({
-      user,
+      user: userFromApi,
       isAuthenticated: true,
       isLoading: false,
     })
 
-    return user
+    return userFromApi
   }
 
   const logout = () => {

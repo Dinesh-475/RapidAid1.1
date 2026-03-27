@@ -2,7 +2,7 @@
 
 import { motion } from 'framer-motion'
 import { useState } from 'react'
-import { AlertCircle, Car, HeartPulse, Brain, PersonStanding, Flame, Wind, Waves, HelpCircle, Droplets, UserX, LungS as Lungs, HeartCrack, Bone, Activity, Thermometer, MessageCircleOff } from 'lucide-react'
+import { AlertCircle, Car, HeartPulse, Brain, PersonStanding, Flame, Wind, Waves, HelpCircle, Droplets, UserX, HeartCrack, Bone, Activity, Thermometer, MessageCircleOff } from 'lucide-react'
 
 interface StepInjuryDetailsProps {
   onNext: (data: {

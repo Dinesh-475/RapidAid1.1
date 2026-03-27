@@ -7,7 +7,7 @@ import { createActivityLog } from '@/lib/server/services/activity-log'
 
 /**
  * POST /api/sos/:sosId/complete
- * Volunteer can mark SOS as arrived or completed.
+ * Legacy compatibility endpoint for marking responder progress.
  */
 export async function POST(
   req: NextRequest,
@@ -15,7 +15,7 @@ export async function POST(
 ) {
   try {
     const actor = authenticateRequest(req)
-    assertRole(actor, ['volunteer'])
+    assertRole(actor, ['volunteer', 'driver'])
     await connectDb()
 
     const { sosId } = await params
@@ -24,9 +24,12 @@ export async function POST(
     }
 
     const body = await req.json().catch(() => ({}))
-    const stage = body?.stage === 'arrived' ? 'arrived' : 'completed'
-    const action = stage === 'arrived' ? 'sos_arrived' : 'sos_completed'
-    const allowedStatuses = stage === 'arrived' ? ['accepted'] : ['accepted', 'arrived']
+    const stage = body?.stage === 'arrived' ? 'arrived_pickup' : 'completed'
+    const action = stage === 'arrived_pickup' ? 'sos_arrived' : 'sos_completed'
+    const allowedStatuses =
+      stage === 'arrived_pickup'
+        ? ['assigned', 'accepted']
+        : ['en_route_hospital', 'arrived_pickup', 'accepted', 'arrived']
 
     const sos = await SOSRequest.findOneAndUpdate(
       {
@@ -45,7 +48,7 @@ export async function POST(
       }
       if (String(existing.volunteer_id || '') !== actor.id) {
         return NextResponse.json(
-          { error: { code: 'FORBIDDEN', message: 'You are not assigned to this SOS request.' } },
+          { error: { code: 'FORBIDDEN', message: 'You are not the assigned responder for this SOS request.' } },
           { status: 403 },
         )
       }
@@ -61,8 +64,8 @@ export async function POST(
       targetId: String(sos._id),
       targetModel: 'SOSRequest',
       sosOwnerId: String(sos.user_id),
-      lat: sos.lat,
-      lng: sos.lng,
+      lat: sos.lat ?? undefined,
+      lng: sos.lng ?? undefined,
     })
 
     return NextResponse.json({ item: sos }, { status: 200 })

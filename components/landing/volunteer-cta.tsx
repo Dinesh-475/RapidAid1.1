@@ -37,7 +37,7 @@ export function VolunteerCTA() {
               every response.
             </p>
             <Link
-              href="/volunteer/register"
+              href="/register/volunteer"
               className="inline-block px-8 py-4 bg-red-primary text-white font-syne font-700 rounded-lg hover:shadow-red-glow transition-all duration-300"
             >
               Register as Volunteer →

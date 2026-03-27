@@ -7,9 +7,11 @@ import { Phone } from 'lucide-react'
 export function SosButton({
   onTrigger,
   disabled,
+  loading,
 }: {
   onTrigger: () => void
   disabled?: boolean
+  loading?: boolean
 }) {
   return (
     <div className="min-h-screen flex items-center justify-center relative overflow-hidden bg-black">
@@ -57,18 +59,19 @@ export function SosButton({
           <div className="flex items-center gap-2">
             <Phone className="w-6 h-6" />
             <span className="font-dm-sans font-600 text-xs uppercase tracking-wider text-white/80">
-              Instant Dispatch
+              {loading ? 'Detecting location...' : 'Emergency Prep'}
             </span>
           </div>
           <span className="font-syne text-[clamp(44px,8vw,74px)] leading-none text-white">
-            SOS
+            EMERGENCY
           </span>
           <span className="font-dm-sans text-sm text-white/70 max-w-[18rem] text-center px-6">
-            Tap to capture GPS and alert nearby volunteers
+            {loading
+              ? 'Please hold while we capture your location'
+              : 'Capture GPS, review patient triage, and then call 112 from the live emergency screen.'}
           </span>
         </div>
       </motion.button>
     </div>
   )
 }
-

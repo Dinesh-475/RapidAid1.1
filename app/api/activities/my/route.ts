@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
         { actor_id: userObjectId }, // user's own direct actions
         { sos_owner_id: userObjectId }, // volunteer updates on user's SOS
       ],
-    })
+    } as any)
       .sort({ timestamp: -1 })
       .limit(limit)
       .lean()
@@ -36,4 +36,3 @@ export async function GET(req: NextRequest) {
     )
   }
 }
-

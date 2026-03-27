@@ -2,17 +2,19 @@
 
 import { useEffect } from 'react'
 import { useAuth } from '@/hooks/useAuth'
+import { getAccessToken } from '@/lib/auth'
 
 export default function PrivateRoute({ allowedRoles, children }) {
   const { isAuthenticated, role, isLoading } = useAuth()
+  const hasAccessToken = getAccessToken()
 
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
+    if (!isLoading && (!isAuthenticated || !hasAccessToken)) {
       // Router-agnostic redirect for role-protected routes.
       // In a real app, prefer cookie-based auth + router-native redirects.
       window.location.replace('/auth/login')
     }
-  }, [isAuthenticated, isLoading])
+  }, [hasAccessToken, isAuthenticated, isLoading])
 
   if (isLoading) {
     return (
@@ -22,7 +24,7 @@ export default function PrivateRoute({ allowedRoles, children }) {
     )
   }
 
-  if (!isAuthenticated) return null
+  if (!isAuthenticated || !hasAccessToken) return null
 
   const isAllowed = !allowedRoles || allowedRoles.length === 0 || allowedRoles.includes(role)
   if (!isAllowed) {
@@ -40,4 +42,3 @@ export default function PrivateRoute({ allowedRoles, children }) {
 
   return children
 }
-
