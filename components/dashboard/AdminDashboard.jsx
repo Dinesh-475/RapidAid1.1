@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
+import DashboardShell from '@/components/dashboard/DashboardShell'
 import { VolunteersMap } from '@/components/emergency/VolunteersMap'
 import { getNearbyHospitals } from '@/lib/HospitalService'
 import { getAccessToken } from '@/lib/auth'
@@ -364,51 +365,30 @@ export default function AdminDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white">
-      <div className="max-w-6xl mx-auto px-4 py-6 sm:px-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
-          <div>
-            <h1 className="text-3xl font-bold">Admin Dashboard</h1>
-            <p className="text-white/60 mt-1">Approve SOS drivers, watch online coverage, and monitor the active ride lifecycle.</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => logout()}
-            className="px-4 py-2 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/50 transition-colors"
-          >
-            Logout
-          </button>
-        </div>
+    <DashboardShell
+      eyebrow="RapidAid Operations"
+      title="Admin Dashboard"
+      description="Review registrations, monitor the live SOS network, and keep responder coverage healthy from one cleaner control surface."
+      user={user}
+      logout={logout}
+    >
+      {error ? <div className="ra-banner ra-banner-error">{error}</div> : null}
 
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-6">
-          <p className="text-sm text-white/60">Signed in as</p>
-          <p className="text-lg font-semibold">
-            {user?.name ?? 'Unknown'} ({user?.email ?? '—'})
-          </p>
-          <p className="text-white/60 mt-2">Role: {user?.role}</p>
-        </div>
-
-        {error ? (
-          <div className="mt-4 bg-red-500/10 border border-red-500/30 rounded-2xl p-4 text-red-300 text-sm">
-            {error}
-          </div>
-        ) : null}
-
-        <div className="grid gap-4 md:grid-cols-4 mt-4">
+      <div className="grid gap-4 md:grid-cols-4 mt-4">
           {[
             { label: 'Drivers registered', value: stats.total },
             { label: 'Approved drivers', value: stats.approved },
             { label: 'Pending approval', value: stats.pending },
             { label: 'Online now', value: stats.online },
           ].map((stat) => (
-            <div key={stat.label} className="rounded-2xl border border-white/10 bg-white/5 p-4">
+            <div key={stat.label} className="ra-kpi-card">
               <p className="text-sm text-white/55">{stat.label}</p>
               <p className="text-3xl font-semibold mt-2">{stat.value}</p>
             </div>
           ))}
         </div>
 
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-6 mt-4">
+        <div className="ra-panel p-6 mt-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <h2 className="text-xl font-semibold">Admin Search Console</h2>
@@ -427,12 +407,12 @@ export default function AdminDashboard() {
               value={directorySearch}
               onChange={(event) => setDirectorySearch(event.target.value)}
               placeholder="Search by name, email, phone, user ID, vehicle type"
-              className="rounded-xl border border-white/10 bg-black/40 px-4 py-2 text-white"
+              className="ra-input"
             />
             <select
               value={directoryRoleFilter}
               onChange={(event) => setDirectoryRoleFilter(event.target.value)}
-              className="rounded-xl border border-white/10 bg-black/40 px-4 py-2 text-white"
+              className="ra-input"
             >
               <option value="all">All roles</option>
               <option value="user">Users</option>
@@ -443,7 +423,7 @@ export default function AdminDashboard() {
             <select
               value={directoryStatusFilter}
               onChange={(event) => setDirectoryStatusFilter(event.target.value)}
-              className="rounded-xl border border-white/10 bg-black/40 px-4 py-2 text-white"
+              className="ra-input"
             >
               <option value="all">All statuses</option>
               <option value="pending">Pending</option>
@@ -504,7 +484,7 @@ export default function AdminDashboard() {
           )}
         </div>
 
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-6 mt-4">
+        <div className="ra-panel p-6 mt-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <h2 className="text-xl font-semibold">Volunteer Approval Queue</h2>
@@ -518,12 +498,12 @@ export default function AdminDashboard() {
                 value={volunteerSearch}
                 onChange={(event) => setVolunteerSearch(event.target.value)}
                 placeholder="Search volunteer name, phone, ID, category"
-                className="rounded-xl border border-white/10 bg-black/40 px-4 py-2 text-white"
+                className="ra-input"
               />
               <select
                 value={volunteerStatusFilter}
                 onChange={(event) => setVolunteerStatusFilter(event.target.value)}
-                className="rounded-xl border border-white/10 bg-black/40 px-4 py-2 text-white"
+                className="ra-input"
               >
                 <option value="all">All statuses</option>
                 <option value="pending">Pending</option>
@@ -754,7 +734,7 @@ export default function AdminDashboard() {
           )}
         </div>
 
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-6 mt-4">
+        <div className="ra-panel p-6 mt-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-xl font-semibold">SOS Driver Network</h2>
@@ -766,12 +746,12 @@ export default function AdminDashboard() {
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search name, email, phone"
-                className="rounded-xl border border-white/10 bg-black/40 px-4 py-2 text-white"
+                className="ra-input"
               />
               <select
                 value={statusFilter}
                 onChange={(event) => setStatusFilter(event.target.value)}
-                className="rounded-xl border border-white/10 bg-black/40 px-4 py-2 text-white"
+                className="ra-input"
               >
                 <option value="all">All</option>
                 <option value="pending">Pending</option>
@@ -847,12 +827,12 @@ export default function AdminDashboard() {
           )}
         </div>
 
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-6 mt-4">
+        <div className="ra-panel p-6 mt-4">
           <h2 className="text-xl font-semibold mb-2">Live SOS Map</h2>
           {!activeSOS ? (
-            <p className="text-white/60 text-sm">No active SOS currently.</p>
+            <div className="ra-empty-state">No active SOS currently. Live maps will appear here as soon as an emergency is opened.</div>
           ) : !patientPosition ? (
-            <p className="text-white/60 text-sm">Waiting for patient location...</p>
+            <div className="ra-empty-state">Waiting for patient location before the live tracking map can render.</div>
           ) : (
             <div className="space-y-3">
               <p className="text-white/70 text-sm">
@@ -889,7 +869,6 @@ export default function AdminDashboard() {
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </DashboardShell>
   )
 }

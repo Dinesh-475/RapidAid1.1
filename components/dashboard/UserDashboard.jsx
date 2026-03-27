@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
+import DashboardShell from '@/components/dashboard/DashboardShell'
 import { VolunteersMap } from '@/components/emergency/VolunteersMap'
 import { getNearbyHospitals } from '@/lib/HospitalService'
 import { getAccessToken } from '@/lib/auth'
@@ -321,39 +322,38 @@ export default function UserDashboard() {
   const distanceLabel = rideStatus === 'en_route_hospital' ? 'Distance to hospital' : 'Distance to pickup'
 
   return (
-    <div className="min-h-screen bg-black text-white">
-      <div className="max-w-5xl mx-auto px-4 py-6 sm:px-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
-          <div>
-            <h1 className="text-3xl font-bold">User Dashboard</h1>
-            <p className="text-white/60 mt-1">Track your assigned driver or volunteer through pickup and hospital handoff.</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => logout()}
-            className="px-4 py-2 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/50 transition-colors"
-          >
-            Logout
-          </button>
+    <DashboardShell
+      eyebrow="RapidAid Passenger View"
+      title="User Dashboard"
+      description="Track your assigned driver or volunteer through pickup, route updates, and the hospital handoff with a calmer, cleaner live view."
+      user={user}
+      logout={logout}
+    >
+      {error ? <div className="ra-banner ra-banner-error">{error}</div> : null}
+
+      <div className="ra-kpi-grid">
+        <div className="ra-kpi-card">
+          <p className="ra-kpi-label">Current ride state</p>
+          <p className="ra-kpi-value">{rideStatusLabel}</p>
+          <p className="ra-kpi-note">
+            {activeSOS ? 'Your SOS remains live until pickup and hospital arrival are completed.' : 'No active SOS at the moment.'}
+          </p>
         </div>
+        <div className="ra-kpi-card">
+          <p className="ra-kpi-label">{etaLabel}</p>
+          <p className="ra-kpi-value">{routeMetrics?.etaMinutes ? `${routeMetrics.etaMinutes} min` : '--'}</p>
+          <p className="ra-kpi-note">ETA updates automatically as the responder and route move.</p>
+        </div>
+        <div className="ra-kpi-card">
+          <p className="ra-kpi-label">Hospitals ready</p>
+          <p className="ra-kpi-value">{hospitals.length}</p>
+          <p className="ra-kpi-note">Nearest hospital options stay available while your responder is assigned.</p>
+        </div>
+      </div>
 
-        <div className="grid gap-4 lg:grid-cols-[0.92fr_1.08fr]">
+      <div className="grid gap-4 lg:grid-cols-[0.92fr_1.08fr]">
           <div className="space-y-4">
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-6">
-              <p className="text-sm text-white/60">Signed in as</p>
-              <p className="text-lg font-semibold">
-                {user?.name ?? 'Unknown'} ({user?.email ?? '—'})
-              </p>
-              <p className="text-white/60 mt-2">Role: {user?.role}</p>
-            </div>
-
-            {error ? (
-              <div className="bg-red-500/10 border border-red-500/30 rounded-2xl p-4 text-red-300 text-sm">
-                {error}
-              </div>
-            ) : null}
-
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-6">
+            <div className="ra-panel p-6">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="text-xs uppercase tracking-[0.24em] text-white/45">Ride status</p>
@@ -369,11 +369,11 @@ export default function UserDashboard() {
               </div>
 
               {!activeSOS ? (
-                <p className="text-white/60 text-sm mt-4">No active SOS right now.</p>
+                <div className="ra-empty-state mt-4">No active SOS right now. Start a new emergency request when you need live responder support.</div>
               ) : !rideStatusData ? (
-                <p className="text-white/60 text-sm mt-4">Loading ride status...</p>
+                <div className="ra-empty-state mt-4">Loading your live ride status and responder assignment...</div>
               ) : !patientPosition ? (
-                <p className="text-white/60 text-sm mt-4">Waiting for your location...</p>
+                <div className="ra-empty-state mt-4">Waiting for your device location so the route and nearest hospitals stay accurate.</div>
               ) : (
                 <div className="space-y-4 mt-4">
                   {responder ? (
@@ -454,9 +454,9 @@ export default function UserDashboard() {
           </div>
 
           <div className="space-y-4">
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
+            <div className="ra-panel p-4">
               {!patientPosition ? (
-                <p className="text-white/60 text-sm">Waiting for map coordinates...</p>
+                <div className="ra-empty-state">Waiting for map coordinates before the live tracking view can load.</div>
               ) : (
                 <div className="rounded-2xl overflow-hidden border border-white/10">
                   <VolunteersMap
@@ -476,7 +476,7 @@ export default function UserDashboard() {
               )}
             </div>
 
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
+            <div className="ra-panel p-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h3 className="text-lg font-semibold">Nearby hospitals</h3>
@@ -515,7 +515,6 @@ export default function UserDashboard() {
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </DashboardShell>
   )
 }

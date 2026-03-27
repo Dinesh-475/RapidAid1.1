@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useAuth } from '@/hooks/useAuth'
+import DashboardShell from '@/components/dashboard/DashboardShell'
 import { VolunteersMap } from '@/components/emergency/VolunteersMap'
 import { getNearbyHospitals } from '@/lib/HospitalService'
 import { getAccessToken } from '@/lib/auth'
@@ -509,82 +510,68 @@ export default function VolunteerDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white">
-      <div className="max-w-5xl mx-auto px-4 py-6 sm:px-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
-          <div>
-            <h1 className="text-3xl font-bold">{responderLabel} Dashboard</h1>
-            <p className="text-white/60 mt-1">{responderDescription}</p>
-          </div>
+    <DashboardShell
+      eyebrow={user?.role === 'driver' ? 'RapidAid Driver Network' : 'RapidAid Volunteer Network'}
+      title={`${responderLabel} Dashboard`}
+      description={responderDescription}
+      user={user}
+      logout={logout}
+      profileActions={
+        <>
           <button
             type="button"
-            onClick={() => logout()}
-            className="px-4 py-2 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/50 transition-colors"
+            onClick={() => void toggleAvailability()}
+            disabled={isSavingAvailability}
+            className={`ra-button ${
+              isAvailable ? 'ra-button-primary' : 'ra-button-muted'
+            }`}
           >
-            Logout
+            {isSavingAvailability ? 'Saving...' : isAvailable ? 'Available for SOS' : 'Off duty'}
           </button>
+          <button
+            type="button"
+            onClick={() => void armEmergencyAlerts()}
+            disabled={isArmingAlerts}
+            className="ra-button ra-button-muted text-xs"
+          >
+            {isArmingAlerts
+              ? 'Enabling alerts...'
+              : notificationPermission === 'granted'
+                ? 'Alerts enabled'
+                : 'Enable alerts'}
+          </button>
+        </>
+      }
+    >
+      {error ? <div className="ra-banner ra-banner-error">{error}</div> : null}
+      {!myLocation ? (
+        <div className="ra-banner ra-banner-info">
+          Live location is still syncing. Keep this dashboard open and allow precise location access so nearby SOS requests and ETA routing stay accurate.
         </div>
+      ) : null}
 
-        <div className="grid gap-4 lg:grid-cols-[0.92fr_1.08fr]">
+      <div className="ra-kpi-grid">
+        <div className="ra-kpi-card">
+          <p className="ra-kpi-label">Availability</p>
+          <p className="ra-kpi-value">{isAvailable ? 'Online' : 'Paused'}</p>
+          <p className="ra-kpi-note">Only available responders receive nearby SOS assignments.</p>
+        </div>
+        <div className="ra-kpi-card">
+          <p className="ra-kpi-label">Current assignment</p>
+          <p className="ra-kpi-value">{assignedSOS ? rideStatusLabel : openSOS ? 'Nearby SOS' : 'Standby'}</p>
+          <p className="ra-kpi-note">{assignedSOS ? 'Your live route and patient sync are active.' : 'RapidAid is watching for the next nearby emergency.'}</p>
+        </div>
+        <div className="ra-kpi-card">
+          <p className="ra-kpi-label">Hospital options</p>
+          <p className="ra-kpi-value">{hospitals.length}</p>
+          <p className="ra-kpi-note">Nearest hospitals are refreshed around the patient and active route.</p>
+        </div>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[0.92fr_1.08fr]">
           <div className="space-y-4">
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-6">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-sm text-white/60">Signed in as</p>
-                  <p className="text-lg font-semibold">
-                    {user?.name ?? 'Unknown'} ({user?.email ?? '—'})
-                  </p>
-                  <p className="text-white/60 mt-2">Role: {user?.role}</p>
-                  {profile?.vehicleType ? (
-                    <p className="text-white/50 text-sm mt-1">
-                      Vehicle: {profile.vehicleType}
-                      {profile?.vehicleNumber ? ` | ${profile.vehicleNumber}` : ''}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="flex flex-col items-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void toggleAvailability()}
-                    disabled={isSavingAvailability}
-                    className={`rounded-full border px-4 py-2 text-sm transition-colors ${
-                      isAvailable
-                        ? 'border-green-500/40 bg-green-500/10 text-green-200'
-                        : 'border-white/15 bg-white/5 text-white/70'
-                    }`}
-                  >
-                    {isSavingAvailability ? 'Saving...' : isAvailable ? 'Available for SOS' : 'Off duty'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void armEmergencyAlerts()}
-                    disabled={isArmingAlerts}
-                    className="rounded-full border border-sky-500/35 bg-sky-500/10 px-4 py-2 text-xs text-sky-100 transition-colors hover:bg-sky-500/20 disabled:opacity-60"
-                  >
-                    {isArmingAlerts
-                      ? 'Enabling alerts...'
-                      : notificationPermission === 'granted'
-                        ? 'Alerts enabled'
-                        : 'Enable alerts'}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {!myLocation ? (
-              <div className="rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4 text-sm text-sky-100">
-                Live location is still syncing. Keep this dashboard open and allow precise location access so nearby SOS requests and ETA routing stay accurate.
-              </div>
-            ) : null}
-
-            {error ? (
-              <div className="bg-red-500/10 border border-red-500/30 rounded-2xl p-4 text-red-300 text-sm">
-                {error}
-              </div>
-            ) : null}
-
             {!assignedSOS && openSOS ? (
-              <div className="rounded-2xl border border-amber-400/30 bg-gradient-to-br from-amber-500/12 via-red-500/10 to-white/5 p-6 shadow-[0_18px_60px_rgba(249,115,22,0.12)]">
+              <div className="ra-panel border-amber-400/30 bg-gradient-to-br from-amber-500/12 via-red-500/10 to-white/5 p-6">
                 <p className="text-xs uppercase tracking-[0.24em] text-amber-100/80">
                   {user?.role === 'driver' ? 'Emergency ride request' : 'Nearby emergency assist'}
                 </p>
@@ -620,14 +607,14 @@ export default function VolunteerDashboard() {
                 </div>
               </div>
             ) : !assignedSOS ? (
-              <div className="bg-white/5 border border-white/10 rounded-2xl p-6">
+              <div className="ra-panel p-6">
                 <h2 className="text-xl font-semibold">Active rides</h2>
                 <p className="text-white/60 text-sm mt-3">
                   {isAvailable ? 'Waiting for a nearby SOS request.' : 'You are off duty, so new SOS requests are paused.'}
                 </p>
               </div>
             ) : (
-              <div className="bg-white/5 border border-white/10 rounded-2xl p-6">
+              <div className="ra-panel p-6">
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="text-xs uppercase tracking-[0.24em] text-white/45">Active ride</p>
@@ -734,7 +721,7 @@ export default function VolunteerDashboard() {
           </div>
 
           <div className="space-y-4">
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
+            <div className="ra-panel p-4">
               {assignedSOS && myLocation ? (
                 <div className="rounded-2xl overflow-hidden border border-white/10">
                   <VolunteersMap
@@ -756,7 +743,7 @@ export default function VolunteerDashboard() {
               )}
             </div>
 
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
+            <div className="ra-panel p-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h3 className="text-lg font-semibold">Hospital options</h3>
@@ -809,7 +796,6 @@ export default function VolunteerDashboard() {
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </DashboardShell>
   )
 }

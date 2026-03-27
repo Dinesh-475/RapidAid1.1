@@ -345,7 +345,18 @@ io.on('connection', (rawSocket) => {
 
 const mongoUri = process.env.MONGODB_URI
 if (mongoUri) {
-  void mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 })
+  void mongoose
+    .connect(mongoUri, {
+      dbName: process.env.MONGODB_DB || 'rapidaid',
+      serverSelectionTimeoutMS: 5000,
+    })
+    .then(() => {
+      console.log('Realtime backend connected to MongoDB')
+    })
+    .catch((error) => {
+      const message = error instanceof Error ? error.message : String(error || 'unknown MongoDB error')
+      console.warn(`Realtime backend MongoDB connection skipped: ${message}`)
+    })
 }
 
 const port = Number(process.env.PORT || 4001)

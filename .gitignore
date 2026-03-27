@@ -15,6 +15,7 @@ node_modules
 .DS_Store
 tsconfig.tsbuildinfo
 .data/
+.claudeignore
 public/uploads/*
 !public/uploads/.gitkeep
 !public/uploads/profiles/.gitkeep

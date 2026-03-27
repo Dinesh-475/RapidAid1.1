@@ -13,7 +13,7 @@ import {
   normalizeRoleInput,
 } from '@/lib/server/users'
 
-const ADMIN_REGISTRATION_CODE = process.env.ADMIN_REGISTRATION_CODE || 'RAPIDAID_ADMIN_2026'
+const ADMIN_REGISTRATION_CODE = process.env.ADMIN_REGISTRATION_CODE?.trim() || ''
 const VOLUNTEER_CATEGORIES = ['nss', 'ncc', 'police', 'doctor', 'nurse', 'other']
 const VOLUNTEER_OCCUPATIONS = [
   'student',
@@ -207,6 +207,12 @@ export async function POST(req: NextRequest) {
           { status: 400 },
         )
       }
+    }
+    if (role === 'Admin' && !ADMIN_REGISTRATION_CODE) {
+      return NextResponse.json(
+        { error: { code: 'SERVER_MISCONFIGURED', message: 'Admin registration is not configured on this deployment.' } },
+        { status: 500 },
+      )
     }
     if (role === 'Admin' && adminCode !== ADMIN_REGISTRATION_CODE) {
       return NextResponse.json(

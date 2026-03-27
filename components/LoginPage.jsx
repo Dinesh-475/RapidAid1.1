@@ -295,7 +295,7 @@ export default function LoginPage() {
                         <label htmlFor="identifier" className="block font-dm-sans text-sm font-medium text-white/88">
                           Email or phone
                         </label>
-                        <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 focus-within:border-white/25">
+                        <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 transition focus-within:border-white/25 focus-within:bg-white/[0.045]">
                           <UserRound className="h-4 w-4 text-white/35" />
                           <input
                             id="identifier"
@@ -314,7 +314,7 @@ export default function LoginPage() {
                         <label htmlFor="password" className="block font-dm-sans text-sm font-medium text-white/88">
                           Password
                         </label>
-                        <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 focus-within:border-white/25">
+                        <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 transition focus-within:border-white/25 focus-within:bg-white/[0.045]">
                           <KeyRound className="h-4 w-4 text-white/35" />
                           <input
                             id="password"
@@ -338,7 +338,7 @@ export default function LoginPage() {
                       <button
                         type="submit"
                         disabled={isSubmitting}
-                        className="group flex w-full items-center justify-center gap-2 rounded-2xl bg-white px-5 py-4 font-dm-sans font-semibold text-black transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
+                        className="group flex w-full items-center justify-center gap-2 rounded-2xl bg-white px-5 py-4 font-dm-sans font-semibold text-black shadow-[0_16px_40px_rgba(255,255,255,0.08)] transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {isSubmitting ? 'Logging in...' : `Enter ${selectedRole.label} Dashboard`}
                         {!isSubmitting ? <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" /> : null}
