@@ -22,6 +22,7 @@ export type TriageTimeSinceIncident =
 export type DerivedSeverity = 'low' | 'medium' | 'high'
 
 export interface TriageFormState {
+  helpingSomeoneElse: boolean
   gender: TriageGender
   approximateAge: string
   injuryType: TriageInjuryType
@@ -51,11 +52,13 @@ export interface SelectedHospitalSnapshot {
   placeId?: string | null
   name?: string | null
   address?: string | null
+  phone?: string | null
   lat?: number | null
   lng?: number | null
 }
 
 export interface TriagePayload {
+  helpingSomeoneElse: boolean
   gender: Exclude<TriageGender, ''>
   approximateAge: number
   injuryType: Exclude<TriageInjuryType, ''>

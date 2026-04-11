@@ -7,6 +7,8 @@ import DashboardShell from '@/components/dashboard/DashboardShell'
 import { VolunteersMap } from '@/components/emergency/VolunteersMap'
 import { getNearbyHospitals } from '@/lib/HospitalService'
 import { getAccessToken } from '@/lib/auth'
+import { rankHospitalsForTriage } from '@/lib/hospital-match'
+import { subscribeToRealtime } from '@/lib/realtime-client'
 import {
   getBrowserNotificationPermission,
   requestBrowserNotificationPermission,
@@ -37,6 +39,7 @@ export default function VolunteerDashboard() {
   const [error, setError] = useState('')
   const [myLocation, setMyLocation] = useState(null)
   const [hospitals, setHospitals] = useState([])
+  const [hospitalCompareMode, setHospitalCompareMode] = useState('best_fit')
   const [profile, setProfile] = useState(null)
   const [isAvailable, setIsAvailable] = useState(true)
   const [isSavingAvailability, setIsSavingAvailability] = useState(false)
@@ -45,9 +48,11 @@ export default function VolunteerDashboard() {
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)
   const [notificationPermission, setNotificationPermission] = useState('default')
   const [isArmingAlerts, setIsArmingAlerts] = useState(false)
+  const [realtimeTick, setRealtimeTick] = useState(0)
   const locationPostRef = useRef({ inFlight: false })
   const latestLocationRef = useRef(null)
   const driverPresenceRef = useRef({ lastSentAt: 0, inFlight: false })
+  const volunteerPresenceRef = useRef({ lastSentAt: 0, inFlight: false })
   const alertedOpenSosIdRef = useRef(null)
   const ignoredSosIdsRef = useRef(new Set())
 
@@ -56,6 +61,28 @@ export default function VolunteerDashboard() {
     user?.role === 'driver'
       ? 'Accept nearby SOS pickup rides, reach the patient, and take them to hospital fast.'
       : 'Accept nearby SOS alerts, reach the patient, and coordinate the hospital handoff.'
+  const responderCode = user?.role === 'volunteer' ? profile?.volunteerCode || null : null
+
+  useEffect(() => {
+    return subscribeToRealtime({
+      userId: user?.id,
+      role: user?.role,
+      sosId: assignedSOS?._id,
+      onStatusChange: (payload) => {
+        if (!payload?.sosId || payload.sosId === assignedSOS?._id || payload.status === 'assigned') {
+          setRealtimeTick((current) => current + 1)
+        }
+      },
+      onLocationChange: (payload) => {
+        if (payload?.sosId === assignedSOS?._id) {
+          setRealtimeTick((current) => current + 1)
+        }
+      },
+      onNewSOS: () => {
+        setRealtimeTick((current) => current + 1)
+      },
+    })
+  }, [assignedSOS?._id, user?.id, user?.role])
 
   useEffect(() => {
     latestLocationRef.current = myLocation
@@ -68,6 +95,15 @@ export default function VolunteerDashboard() {
   useEffect(() => {
     let mounted = true
     const token = getAccessToken()
+
+    if (!token) {
+      setProfile(null)
+      setIsAvailable(false)
+      setError('')
+      return () => {
+        mounted = false
+      }
+    }
 
     const loadProfile = async () => {
       try {
@@ -94,6 +130,15 @@ export default function VolunteerDashboard() {
   useEffect(() => {
     let mounted = true
     const token = getAccessToken()
+
+    if (!token) {
+      setAssignedSOS(null)
+      setOpenSOS(null)
+      setError('')
+      return () => {
+        mounted = false
+      }
+    }
 
     const load = async () => {
       try {
@@ -144,7 +189,7 @@ export default function VolunteerDashboard() {
       mounted = false
       clearInterval(intervalId)
     }
-  }, [isAvailable])
+  }, [isAvailable, realtimeTick])
 
   const armEmergencyAlerts = async () => {
     setIsArmingAlerts(true)
@@ -197,13 +242,27 @@ export default function VolunteerDashboard() {
     })()
   }, [isAvailable, openSOS, responderLabel, user?.role])
 
-  const ignoreOpenSOS = () => {
-    if (openSOS?._id) {
-      ignoredSosIdsRef.current.add(openSOS._id)
-      toast.message('Request ignored for now', {
-        description: 'RapidAid will keep watching for the next nearby emergency.',
-      })
+  const ignoreOpenSOS = async () => {
+    if (!openSOS?._id) {
+      setOpenSOS(null)
+      return
     }
+
+    ignoredSosIdsRef.current.add(openSOS._id)
+
+    try {
+      const token = getAccessToken()
+      await fetch(`/api/sos/${openSOS._id}/ignore`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      })
+    } catch {
+      // Keep the local queue moving even if the optional ignore sync fails.
+    }
+
+    toast.message('Request ignored for now', {
+      description: 'RapidAid removed this SOS from your pending queue and will keep watching for the next nearby emergency.',
+    })
     setOpenSOS(null)
   }
 
@@ -231,6 +290,29 @@ export default function VolunteerDashboard() {
         // Keep the dashboard usable even if the driver presence sync drops temporarily.
       } finally {
         driverPresenceRef.current.inFlight = false
+      }
+    }
+
+    const syncVolunteerPresence = async (lat, lng) => {
+      if (user?.role !== 'volunteer' || !isAvailable) return
+      const now = Date.now()
+      if (volunteerPresenceRef.current.inFlight || now - volunteerPresenceRef.current.lastSentAt < 5000) return
+
+      volunteerPresenceRef.current.inFlight = true
+      volunteerPresenceRef.current.lastSentAt = now
+      try {
+        await fetch('/api/auth/me', {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ available: true, currentLat: lat, currentLng: lng }),
+        })
+      } catch {
+        // Keep local volunteer tracking active even if profile location sync drops temporarily.
+      } finally {
+        volunteerPresenceRef.current.inFlight = false
       }
     }
 
@@ -262,6 +344,7 @@ export default function VolunteerDashboard() {
         }
         setMyLocation(next)
         void syncDriverPresence(next.lat, next.lng)
+        void syncVolunteerPresence(next.lat, next.lng)
         void postLocation(next.lat, next.lng)
       },
       () => {
@@ -345,6 +428,10 @@ export default function VolunteerDashboard() {
 
   const normalizedStatus = normalizeSosStatus(assignedSOS?.status)
   const rideStatusLabel = getSosStatusLabel(assignedSOS?.status)
+  const rankedHospitals = useMemo(
+    () => rankHospitalsForTriage(hospitals, assignedSOS?.triage || null, hospitalCompareMode),
+    [assignedSOS?.triage, hospitalCompareMode, hospitals],
+  )
   const routeDestination =
     normalizedStatus === 'en_route_hospital' &&
     typeof selectedHospital?.lat === 'number' &&
@@ -371,6 +458,14 @@ export default function VolunteerDashboard() {
       mode: 'approx',
     }
   }, [myLocation, normalizedStatus, routeDestination, routeSummary])
+  const routePlaceMessage =
+    normalizedStatus === 'en_route_hospital' && selectedHospital?.name
+      ? `Following the live hospital route to ${selectedHospital.name}.`
+      : assignedSOS?.triage?.helpingSomeoneElse && selectedHospital?.name
+        ? `The scene was pinned by a helper. Follow the route to ${selectedHospital.name} from the reported incident location.`
+      : selectedHospital?.name
+        ? `This hospital will become the active route as soon as pickup is confirmed.`
+        : 'Choose a nearby hospital to prepare the next route leg.'
 
   const toggleAvailability = async () => {
     const nextValue = !isAvailable
@@ -549,6 +644,11 @@ export default function VolunteerDashboard() {
           Live location is still syncing. Keep this dashboard open and allow precise location access so nearby SOS requests and ETA routing stay accurate.
         </div>
       ) : null}
+      {responderCode ? (
+        <div className="ra-banner ra-banner-info">
+          Volunteer code: <span className="font-semibold tracking-[0.18em] text-white">{responderCode}</span>
+        </div>
+      ) : null}
 
       <div className="ra-kpi-grid">
         <div className="ra-kpi-card">
@@ -599,7 +699,7 @@ export default function VolunteerDashboard() {
                   </button>
                   <button
                     type="button"
-                    onClick={ignoreOpenSOS}
+                    onClick={() => void ignoreOpenSOS()}
                     className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-white/75 transition-colors hover:border-white/30"
                   >
                     Ignore for now
@@ -728,9 +828,11 @@ export default function VolunteerDashboard() {
                     patient={[assignedSOS.lat, assignedSOS.lng]}
                     volunteer={[myLocation.lat, myLocation.lng]}
                     volunteerKey={`responder-live-${assignedSOS._id}`}
+                    patientPhone={assignedSOS?.user_phone || null}
+                    volunteerPhone={profile?.phone || null}
                     hospitals={hospitals}
                     routeDestination={routeDestination}
-                    patientLabel="Patient"
+                    patientLabel={assignedSOS?.triage?.helpingSomeoneElse ? 'Incident scene' : 'Patient'}
                     volunteerLabel={responderLabel}
                     highlightHospitalPlaceId={selectedHospital?.placeId || null}
                     onRouteUpdate={(nextRoute) => {
@@ -754,11 +856,36 @@ export default function VolunteerDashboard() {
                 <span className="text-sm text-white/45">{hospitals.length}</span>
               </div>
 
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHospitalCompareMode('best_fit')}
+                  className={`rounded-full border px-3 py-2 text-xs ${
+                    hospitalCompareMode === 'best_fit'
+                      ? 'border-sky-400/40 bg-sky-500/15 text-sky-100'
+                      : 'border-white/10 bg-white/[0.03] text-white/70'
+                  }`}
+                >
+                  Best for injury
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHospitalCompareMode('shortest_distance')}
+                  className={`rounded-full border px-3 py-2 text-xs ${
+                    hospitalCompareMode === 'shortest_distance'
+                      ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-100'
+                      : 'border-white/10 bg-white/[0.03] text-white/70'
+                  }`}
+                >
+                  Shortest route
+                </button>
+              </div>
+
               {hospitals.length === 0 ? (
                 <p className="text-white/55 text-sm mt-4">Hospital lookup is still loading.</p>
               ) : (
                 <div className="space-y-3 mt-4">
-                  {hospitals.slice(0, 4).map((hospital) => {
+                  {rankedHospitals.slice(0, 4).map((hospital) => {
                     const isSelected = selectedHospital?.placeId === hospital.placeId
                     return (
                       <div
@@ -770,24 +897,46 @@ export default function VolunteerDashboard() {
                         <div className="flex items-start justify-between gap-3">
                           <div>
                             <p className="font-semibold">{hospital.name}</p>
-                            <p className="text-sm text-white/55 mt-1">{hospital.vicinity || 'Address unavailable'}</p>
+                            <p className="text-sm text-white/55 mt-1">{hospital.address || hospital.vicinity || 'Address unavailable'}</p>
+                            <p className="mt-2 text-xs text-white/45">
+                              {isSelected ? routePlaceMessage : hospital.reason}
+                            </p>
                           </div>
-                          <span className="text-sm text-white/60">
-                            {typeof hospital.distanceKm === 'number' ? `${hospital.distanceKm.toFixed(1)} km` : '--'}
-                          </span>
+                          <div className="text-right text-sm text-white/60">
+                            <p>{typeof hospital.distanceKm === 'number' ? `${hospital.distanceKm.toFixed(1)} km` : '--'}</p>
+                            <p className="mt-1 text-xs text-white/45">{hospital.etaMinutes ? `${hospital.etaMinutes} min` : 'ETA --'}</p>
+                          </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => void changeHospital(hospital)}
-                          disabled={isUpdatingStatus && normalizedStatus === 'en_route_hospital'}
-                          className={`mt-3 px-3 py-2 rounded-lg border text-sm ${
-                            isSelected
-                              ? 'border-sky-400/40 bg-sky-500/10 text-sky-100'
-                              : 'border-white/15 bg-white/5 text-white/75 hover:border-white/30'
-                          }`}
-                        >
-                          {isSelected ? 'Selected hospital' : normalizedStatus === 'en_route_hospital' ? 'Change hospital' : 'Use this hospital'}
-                        </button>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void changeHospital(hospital)}
+                            disabled={isUpdatingStatus && normalizedStatus === 'en_route_hospital'}
+                            className={`px-3 py-2 rounded-lg border text-sm ${
+                              isSelected
+                                ? 'border-sky-400/40 bg-sky-500/10 text-sky-100'
+                                : 'border-white/15 bg-white/5 text-white/75 hover:border-white/30'
+                            }`}
+                          >
+                            {isSelected ? 'Selected hospital' : normalizedStatus === 'en_route_hospital' ? 'Change hospital' : 'Use this hospital'}
+                          </button>
+                          {hospital.phone ? (
+                            <a
+                              href={`tel:${hospital.phone}`}
+                              className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200 hover:bg-emerald-500/20"
+                            >
+                              Call hospital
+                            </a>
+                          ) : null}
+                          <a
+                            href={`https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${myLocation?.lat ?? hospital.lat}%2C${myLocation?.lng ?? hospital.lng}%3B${hospital.lat}%2C${hospital.lng}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white/75 hover:border-white/30"
+                          >
+                            Open directions
+                          </a>
+                        </div>
                       </div>
                     )
                   })}

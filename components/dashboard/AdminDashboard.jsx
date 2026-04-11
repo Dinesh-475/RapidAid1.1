@@ -6,6 +6,7 @@ import DashboardShell from '@/components/dashboard/DashboardShell'
 import { VolunteersMap } from '@/components/emergency/VolunteersMap'
 import { getNearbyHospitals } from '@/lib/HospitalService'
 import { getAccessToken } from '@/lib/auth'
+import { subscribeToRealtime } from '@/lib/realtime-client'
 import { getSosStatusLabel } from '@/lib/sos'
 
 function formatLabel(value) {
@@ -39,8 +40,32 @@ export default function AdminDashboard() {
   const [error, setError] = useState('')
   const [isSavingDriver, setIsSavingDriver] = useState('')
   const [isSavingVolunteer, setIsSavingVolunteer] = useState('')
+  const [isSavingDirectoryRecord, setIsSavingDirectoryRecord] = useState('')
   const [selectedVolunteerId, setSelectedVolunteerId] = useState('')
   const [isDirectoryLoading, setIsDirectoryLoading] = useState(false)
+  const [realtimeTick, setRealtimeTick] = useState(0)
+
+  useEffect(() => {
+    return subscribeToRealtime({
+      userId: user?.id,
+      role: user?.role,
+      sosId: activeSOS?._id,
+      onStatusChange: () => {
+        setRealtimeTick((current) => current + 1)
+      },
+      onLocationChange: (payload) => {
+        if (!activeSOS?._id || payload?.sosId === activeSOS._id) {
+          setRealtimeTick((current) => current + 1)
+        }
+      },
+      onNewSOS: () => {
+        setRealtimeTick((current) => current + 1)
+      },
+      onDriverAvailability: () => {
+        setRealtimeTick((current) => current + 1)
+      },
+    })
+  }, [activeSOS?._id, user?.id, user?.role])
 
   useEffect(() => {
     let mounted = true
@@ -72,7 +97,7 @@ export default function AdminDashboard() {
       mounted = false
       clearInterval(intervalId)
     }
-  }, [])
+  }, [realtimeTick, user?.id])
 
   useEffect(() => {
     let mounted = true
@@ -103,7 +128,7 @@ export default function AdminDashboard() {
       mounted = false
       clearInterval(intervalId)
     }
-  }, [search, statusFilter])
+  }, [realtimeTick, search, statusFilter])
 
   useEffect(() => {
     let mounted = true
@@ -133,7 +158,7 @@ export default function AdminDashboard() {
       mounted = false
       clearInterval(intervalId)
     }
-  }, [volunteerSearch, volunteerStatusFilter])
+  }, [realtimeTick, volunteerSearch, volunteerStatusFilter])
 
   useEffect(() => {
     let mounted = true
@@ -172,7 +197,7 @@ export default function AdminDashboard() {
       controller.abort()
       window.clearTimeout(timeoutId)
     }
-  }, [directoryRoleFilter, directorySearch, directoryStatusFilter])
+  }, [directoryRoleFilter, directorySearch, directoryStatusFilter, realtimeTick])
 
   useEffect(() => {
     if (!activeSOS?._id) {
@@ -203,7 +228,7 @@ export default function AdminDashboard() {
       mounted = false
       clearInterval(intervalId)
     }
-  }, [activeSOS?._id])
+  }, [activeSOS?._id, realtimeTick])
 
   const patientPosition = useMemo(() => {
     const lat =
@@ -277,6 +302,7 @@ export default function AdminDashboard() {
   )
 
   const syncDirectoryRecord = (payload) => {
+    if (!payload?.id) return
     setDirectoryItems((current) =>
       current.map((item) =>
         item.id === payload.id
@@ -289,12 +315,38 @@ export default function AdminDashboard() {
     )
   }
 
+  const syncManagedRecord = (payload) => {
+    if (!payload?.id) return
+
+    syncDirectoryRecord(payload)
+    setDrivers((current) =>
+      current.map((driver) =>
+        driver.id === payload.id
+          ? {
+              ...driver,
+              ...payload,
+            }
+          : driver,
+      ),
+    )
+    setVolunteers((current) =>
+      current.map((volunteer) =>
+        volunteer.id === payload.id
+          ? {
+              ...volunteer,
+              ...payload,
+            }
+          : volunteer,
+      ),
+    )
+  }
+
   const updateDriverStatus = async (id, action) => {
     setIsSavingDriver(id)
     setError('')
     try {
       const token = getAccessToken()
-      const res = await fetch('/api/admin/drivers', {
+      const res = await fetch('/api/admin/users', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -305,19 +357,7 @@ export default function AdminDashboard() {
       const data = await res.json()
       if (!res.ok) throw new Error(data?.error?.message || 'Failed to update driver')
 
-      setDrivers((current) =>
-        current.map((driver) =>
-          driver.id === id
-            ? {
-                ...driver,
-                approved: data?.item?.approved,
-                approvalStatus: data?.item?.approvalStatus,
-                available: data?.item?.available,
-              }
-            : driver,
-        ),
-      )
-      syncDirectoryRecord(data?.item || {})
+      syncManagedRecord(data?.item || {})
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to update driver')
     } finally {
@@ -341,26 +381,41 @@ export default function AdminDashboard() {
       const data = await res.json()
       if (!res.ok) throw new Error(data?.error?.message || 'Failed to update volunteer')
 
-      setVolunteers((current) =>
-        current.map((volunteer) =>
-          volunteer.id === id
-            ? {
-                ...volunteer,
-                approved: data?.item?.approved,
-                approvalStatus: data?.item?.approvalStatus,
-                available: data?.item?.available,
-                status: data?.item?.status,
-                approvedBy: data?.item?.approvedBy,
-                approvedAt: data?.item?.approvedAt,
-              }
-            : volunteer,
-        ),
-      )
-      syncDirectoryRecord(data?.item || {})
+      syncManagedRecord(data?.item || {})
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to update volunteer')
     } finally {
       setIsSavingVolunteer('')
+    }
+  }
+
+  const updateDirectoryStatus = async (item, action) => {
+    if (!item?.id || item.role === 'admin') return
+    if (item.role === 'driver') {
+      await updateDriverStatus(item.id, action)
+      return
+    }
+
+    setIsSavingDirectoryRecord(item.id)
+    setError('')
+    try {
+      const token = getAccessToken()
+      const res = await fetch('/api/admin/users', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ id: item.id, action }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data?.error?.message || 'Failed to update account')
+
+      syncManagedRecord(data?.item || {})
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to update account')
+    } finally {
+      setIsSavingDirectoryRecord('')
     }
   }
 
@@ -473,9 +528,49 @@ export default function AdminDashboard() {
                         </p>
                       ) : null}
                     </div>
-                    <div className="text-sm text-white/45 lg:text-right">
-                      <p>Created: {item.createdAt ? new Date(item.createdAt).toLocaleDateString() : '—'}</p>
-                      <p className="mt-1">Last seen: {item.lastSeen ? new Date(item.lastSeen).toLocaleString() : 'Never'}</p>
+                    <div className="flex flex-col gap-3 lg:items-end">
+                      <div className="text-sm text-white/45 lg:text-right">
+                        <p>Created: {item.createdAt ? new Date(item.createdAt).toLocaleDateString() : '—'}</p>
+                        <p className="mt-1">Last seen: {item.lastSeen ? new Date(item.lastSeen).toLocaleString() : 'Never'}</p>
+                      </div>
+                      {item.role !== 'admin' ? (
+                        <div className="flex flex-wrap gap-2 lg:justify-end">
+                          <button
+                            type="button"
+                            onClick={() => updateDirectoryStatus(item, 'approve')}
+                            disabled={
+                              isSavingDirectoryRecord === item.id ||
+                              isSavingDriver === item.id ||
+                              item.status === 'approved'
+                            }
+                            className="px-3 py-2 rounded-lg bg-green-500/20 hover:bg-green-500/30 border border-green-500/40 text-green-200 text-sm disabled:opacity-50"
+                          >
+                            {isSavingDirectoryRecord === item.id || isSavingDriver === item.id ? 'Saving...' : 'Approve'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateDirectoryStatus(item, 'reject')}
+                            disabled={
+                              isSavingDirectoryRecord === item.id ||
+                              isSavingDriver === item.id ||
+                              item.status === 'rejected'
+                            }
+                            className="px-3 py-2 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-200 text-sm disabled:opacity-50"
+                          >
+                            {isSavingDirectoryRecord === item.id || isSavingDriver === item.id ? 'Saving...' : 'Reject'}
+                          </button>
+                          {item.role !== 'driver' ? (
+                            <button
+                              type="button"
+                              onClick={() => updateDirectoryStatus(item, 'block')}
+                              disabled={isSavingDirectoryRecord === item.id || item.status === 'blocked'}
+                              className="px-3 py-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-100 text-sm disabled:opacity-50"
+                            >
+                              {isSavingDirectoryRecord === item.id ? 'Saving...' : 'Block'}
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -539,6 +634,11 @@ export default function AdminDashboard() {
                           </span>
                         </div>
                         <p className="text-white/60 text-sm mt-2">{volunteer.email} | {volunteer.phone || 'No phone'}</p>
+                        {volunteer.volunteerCode ? (
+                          <p className="text-white/50 text-sm mt-1">
+                            Volunteer code: <span className="font-semibold tracking-[0.16em] text-white">{volunteer.volunteerCode}</span>
+                          </p>
+                        ) : null}
                         <p className="text-white/50 text-sm mt-1">
                           Emergency contact: {volunteer.emergencyContact || 'Not added'} | Blood group:{' '}
                           {String(volunteer.volunteerProfile?.bloodGroup || '').toUpperCase() || '—'}
@@ -603,6 +703,12 @@ export default function AdminDashboard() {
                         <p className="text-white/45">Volunteer ID</p>
                         <p className="text-white mt-1">{selectedVolunteer.userId || '—'}</p>
                       </div>
+                      <div>
+                        <p className="text-white/45">Volunteer code</p>
+                        <p className="text-white mt-1">{selectedVolunteer.volunteerCode || '—'}</p>
+                      </div>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
                       <div>
                         <p className="text-white/45">Status</p>
                         <p className="text-white mt-1">{selectedVolunteer.status || 'pending'}</p>
@@ -849,12 +955,14 @@ export default function AdminDashboard() {
               <div className="rounded-2xl overflow-hidden border border-white/10">
                 <VolunteersMap
                   patient={patientPosition}
+                  patientPhone={activeSOS?.user_phone || tracking?.userPhone || null}
                   volunteer={
                     tracking?.responderLocation
                       ? [tracking.responderLocation.lat, tracking.responderLocation.lng]
                       : null
                   }
                   volunteerKey={`admin-sos-${activeSOS._id}`}
+                  volunteerPhone={tracking?.responder?.phone || null}
                   hospitals={hospitals}
                   routeDestination={
                     tracking?.hospital?.lat && tracking?.hospital?.lng

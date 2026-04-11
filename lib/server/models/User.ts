@@ -69,6 +69,15 @@ const userSchema = new Schema(
     password: { type: String, required: true },
     role: { type: String, required: true, enum: ['User', 'Admin', 'Volunteer', 'Driver'], index: true },
     userId: { type: String, required: false, trim: true, unique: true, sparse: true, index: true },
+    volunteerCode: {
+      type: String,
+      required: false,
+      trim: true,
+      unique: true,
+      sparse: true,
+      index: true,
+      match: /^\d{6}$/,
+    },
     name: { type: String, required: false, trim: true },
     vehicleType: { type: String, required: false, trim: true },
     vehicleNumber: { type: String, required: false, trim: true },
@@ -175,6 +184,7 @@ userSchema.index({ currentLocation: '2dsphere' }, { sparse: true })
 userSchema.index({ role: 1, approved: 1, approvalStatus: 1, available: 1, lastSeen: -1 })
 userSchema.index({ role: 1, 'driverProfile.availabilityStatus': 1, lastSeen: -1 })
 userSchema.index({ role: 1, 'volunteerProfile.category': 1, available: 1 })
+userSchema.index({ role: 1, volunteerCode: 1 }, { unique: true, sparse: true })
 
 export type UserDocument = InferSchemaType<typeof userSchema> & {
   _id: mongoose.Types.ObjectId

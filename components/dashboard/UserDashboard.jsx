@@ -6,6 +6,8 @@ import DashboardShell from '@/components/dashboard/DashboardShell'
 import { VolunteersMap } from '@/components/emergency/VolunteersMap'
 import { getNearbyHospitals } from '@/lib/HospitalService'
 import { getAccessToken } from '@/lib/auth'
+import { rankHospitalsForTriage } from '@/lib/hospital-match'
+import { subscribeToRealtime } from '@/lib/realtime-client'
 import { getSosStatusLabel, normalizeSosStatus } from '@/lib/sos'
 
 function haversineKm(a, b) {
@@ -26,12 +28,93 @@ function haversineKm(a, b) {
 export default function UserDashboard() {
   const { user, logout } = useAuth()
   const [activeSOS, setActiveSOS] = useState(null)
+  const [currentUserLocation, setCurrentUserLocation] = useState(null)
+  const [selectedHospitalPreviewId, setSelectedHospitalPreviewId] = useState(null)
   const [rideStatusData, setRideStatusData] = useState(null)
   const [hospitals, setHospitals] = useState([])
+  const [hospitalCompareMode, setHospitalCompareMode] = useState('best_fit')
+  const [nearbyNetwork, setNearbyNetwork] = useState({ drivers: [], volunteers: [], users: [], summary: null })
   const [error, setError] = useState('')
   const [routeSummary, setRouteSummary] = useState(null)
   const [isConfirmingPickup, setIsConfirmingPickup] = useState(false)
+  const [realtimeTick, setRealtimeTick] = useState(0)
   const locationSyncRef = useRef({ lastSentAt: 0, inFlight: false })
+  const profileLocationSyncRef = useRef({ lastSentAt: 0, inFlight: false })
+
+  useEffect(() => {
+    return subscribeToRealtime({
+      userId: user?.id,
+      role: user?.role,
+      sosId: activeSOS?._id,
+      onStatusChange: (payload) => {
+        if (!payload?.sosId || payload.sosId === activeSOS?._id || payload.userId === user?.id) {
+          setRealtimeTick((current) => current + 1)
+        }
+      },
+      onLocationChange: (payload) => {
+        if (payload?.sosId === activeSOS?._id) {
+          setRealtimeTick((current) => current + 1)
+        }
+      },
+      onNewSOS: (payload) => {
+        if (payload?.userId === user?.id) {
+          setRealtimeTick((current) => current + 1)
+        }
+      },
+      onDriverAvailability: () => {
+        setRealtimeTick((current) => current + 1)
+      },
+    })
+  }, [activeSOS?._id, user?.id, user?.role])
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return
+
+    let cancelled = false
+    const token = getAccessToken()
+
+    const syncProfileLocation = async (lat, lng) => {
+      if (cancelled) return
+      const now = Date.now()
+      if (profileLocationSyncRef.current.inFlight || now - profileLocationSyncRef.current.lastSentAt < 5000) return
+
+      profileLocationSyncRef.current.lastSentAt = now
+      profileLocationSyncRef.current.inFlight = true
+      try {
+        await fetch('/api/auth/me', {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ currentLat: lat, currentLng: lng }),
+        })
+      } catch {
+        // Keep the dashboard usable if profile location sync drops.
+      } finally {
+        profileLocationSyncRef.current.inFlight = false
+      }
+    }
+
+    const watchId = navigator.geolocation.watchPosition(
+      (position) => {
+        const lat = position.coords.latitude
+        const lng = position.coords.longitude
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return
+        setCurrentUserLocation({ lat, lng })
+        void syncProfileLocation(lat, lng)
+      },
+      () => {
+        // Ignore passive sync failures.
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 },
+    )
+
+    return () => {
+      cancelled = true
+      navigator.geolocation.clearWatch(watchId)
+    }
+  }, [])
 
   useEffect(() => {
     let mounted = true
@@ -66,10 +149,11 @@ export default function UserDashboard() {
       mounted = false
       clearInterval(intervalId)
     }
-  }, [])
+  }, [realtimeTick, user?.id])
 
   useEffect(() => {
     if (!activeSOS?._id || typeof navigator === 'undefined' || !('geolocation' in navigator)) return
+    if (rideStatusData?.triage?.helpingSomeoneElse) return
 
     let cancelled = false
     const token = getAccessToken()
@@ -123,7 +207,7 @@ export default function UserDashboard() {
       cancelled = true
       navigator.geolocation.clearWatch(watchId)
     }
-  }, [activeSOS?._id])
+  }, [activeSOS?._id, realtimeTick, rideStatusData?.triage?.helpingSomeoneElse])
 
   useEffect(() => {
     if (!activeSOS?._id) {
@@ -168,21 +252,44 @@ export default function UserDashboard() {
   )
 
   const patientPosition = useMemo(() => {
+    const pinnedSceneLat =
+      rideStatusData?.triage?.helpingSomeoneElse === true &&
+      typeof rideStatusData?.triage?.location?.lat === 'number'
+        ? rideStatusData.triage.location.lat
+        : null
+    const pinnedSceneLng =
+      rideStatusData?.triage?.helpingSomeoneElse === true &&
+      typeof rideStatusData?.triage?.location?.lng === 'number'
+        ? rideStatusData.triage.location.lng
+        : null
     const lat =
-      typeof rideStatusData?.userLocation?.lat === 'number'
+      typeof pinnedSceneLat === 'number'
+        ? pinnedSceneLat
+        : typeof rideStatusData?.userLocation?.lat === 'number'
         ? rideStatusData.userLocation.lat
         : typeof activeSOS?.lat === 'number'
           ? activeSOS.lat
+          : typeof currentUserLocation?.lat === 'number'
+            ? currentUserLocation.lat
           : null
     const lng =
-      typeof rideStatusData?.userLocation?.lng === 'number'
+      typeof pinnedSceneLng === 'number'
+        ? pinnedSceneLng
+        : typeof rideStatusData?.userLocation?.lng === 'number'
         ? rideStatusData.userLocation.lng
         : typeof activeSOS?.lng === 'number'
           ? activeSOS.lng
+          : typeof currentUserLocation?.lng === 'number'
+            ? currentUserLocation.lng
           : null
 
     return typeof lat === 'number' && typeof lng === 'number' ? [lat, lng] : null
-  }, [rideStatusData, activeSOS])
+  }, [rideStatusData, activeSOS, currentUserLocation])
+
+  const rankedHospitals = useMemo(
+    () => rankHospitalsForTriage(hospitals, rideStatusData?.triage || null, hospitalCompareMode),
+    [hospitalCompareMode, hospitals, rideStatusData?.triage],
+  )
 
   const responderPosition = useMemo(() => {
     if (
@@ -224,26 +331,78 @@ export default function UserDashboard() {
     }
   }, [patientPosition])
 
-  const assignedHospital = useMemo(() => {
+  useEffect(() => {
+    if (!patientPosition) {
+      setNearbyNetwork({ drivers: [], volunteers: [], users: [], summary: null })
+      return
+    }
+
+    const controller = new AbortController()
+    const params = new URLSearchParams({
+      lat: String(patientPosition[0]),
+      lng: String(patientPosition[1]),
+      radius: '5000',
+      limit: '6',
+      excludeUserId: user?.id || '',
+    })
+
+    void (async () => {
+      try {
+        const response = await fetch(`/api/nearby-network?${params.toString()}`, {
+          method: 'GET',
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          throw new Error(`Nearby network request failed with ${response.status}`)
+        }
+        const payload = await response.json()
+        setNearbyNetwork({
+          drivers: Array.isArray(payload?.drivers) ? payload.drivers : [],
+          volunteers: Array.isArray(payload?.volunteers) ? payload.volunteers : [],
+          users: Array.isArray(payload?.users) ? payload.users : [],
+          summary: payload?.summary || null,
+        })
+      } catch {
+        if (!controller.signal.aborted) {
+          setNearbyNetwork({ drivers: [], volunteers: [], users: [], summary: null })
+        }
+      }
+    })()
+
+    return () => controller.abort()
+  }, [patientPosition, realtimeTick, user?.id])
+
+  const activeHospital = useMemo(() => {
     if (
       typeof rideStatusData?.hospital?.lat === 'number' &&
       typeof rideStatusData?.hospital?.lng === 'number'
     ) {
       return rideStatusData.hospital
     }
-    return hospitals[0] || null
-  }, [rideStatusData?.hospital, hospitals])
+    if (selectedHospitalPreviewId) {
+      const selected = rankedHospitals.find((hospital) => hospital.placeId === selectedHospitalPreviewId)
+      if (selected) return selected
+    }
+    return rankedHospitals[0] || hospitals[0] || null
+  }, [rideStatusData?.hospital, hospitals, rankedHospitals, selectedHospitalPreviewId])
 
   const routeDestination = useMemo(() => {
     if (
       rideStatus === 'en_route_hospital' &&
-      typeof assignedHospital?.lat === 'number' &&
-      typeof assignedHospital?.lng === 'number'
+      typeof activeHospital?.lat === 'number' &&
+      typeof activeHospital?.lng === 'number'
     ) {
-      return [assignedHospital.lat, assignedHospital.lng]
+      return [activeHospital.lat, activeHospital.lng]
+    }
+    if (
+      !responderPosition &&
+      typeof activeHospital?.lat === 'number' &&
+      typeof activeHospital?.lng === 'number'
+    ) {
+      return [activeHospital.lat, activeHospital.lng]
     }
     return patientPosition
-  }, [rideStatus, assignedHospital, patientPosition])
+  }, [rideStatus, activeHospital, patientPosition, responderPosition])
 
   useEffect(() => {
     setRouteSummary(null)
@@ -251,23 +410,41 @@ export default function UserDashboard() {
 
   const routeMetrics = useMemo(() => {
     if (routeSummary) return routeSummary
-    if (!responderPosition || !routeDestination) return null
+    const routeOrigin = responderPosition || patientPosition
+    if (!routeOrigin || !routeDestination) return null
 
-    const distanceKm = haversineKm(responderPosition, routeDestination)
-    const speedKmh = rideStatus === 'en_route_hospital' ? 32 : 36
+    const distanceKm = haversineKm(routeOrigin, routeDestination)
+    const speedKmh = rideStatus === 'en_route_hospital' ? 32 : responderPosition ? 36 : 30
 
     return {
       distanceKm,
       etaMinutes: Math.max(1, Math.ceil((distanceKm / speedKmh) * 60)),
       mode: 'approx',
     }
-  }, [responderPosition, rideStatus, routeDestination, routeSummary])
+  }, [responderPosition, patientPosition, rideStatus, routeDestination, routeSummary])
 
   const responder = rideStatusData?.responder || null
   const responderRoleLabel = responder?.role === 'driver' ? 'Driver' : responder?.role === 'volunteer' ? 'Volunteer' : 'Responder'
   const responderVehicle = responder?.vehicleType || null
   const responderVehicleNumber = responder?.vehicleNumber || null
   const lastResponderUpdate = rideStatusData?.responderLocation?.updatedAt || rideStatusData?.assignedAt || null
+  const nearbyDrivers = nearbyNetwork.drivers.slice(0, 4)
+  const nearbyVolunteers = nearbyNetwork.volunteers.slice(0, 4)
+  const routePlaceMessage = useMemo(() => {
+    if (rideStatus === 'en_route_hospital' && activeHospital?.name) {
+      return `You are on the active hospital route to ${activeHospital.name}.`
+    }
+    if (rideStatusData?.triage?.helpingSomeoneElse && activeHospital?.name) {
+      return `RapidAid pinned the reported incident scene and is comparing the best hospital route to ${activeHospital.name}.`
+    }
+    if (!responderPosition && activeHospital?.name) {
+      return `Fastest route from your live location to ${activeHospital.name} is shown on the map.`
+    }
+    if (responderPosition) {
+      return `${responderRoleLabel} is travelling toward your current location.`
+    }
+    return 'Nearby hospitals and responders refresh from your live location.'
+  }, [rideStatus, rideStatusData?.triage?.helpingSomeoneElse, activeHospital, responderPosition, responderRoleLabel])
 
   const confirmPickup = async () => {
     if (!activeSOS?._id || isConfirmingPickup) return
@@ -277,13 +454,13 @@ export default function UserDashboard() {
     try {
       const token = getAccessToken()
       const hospitalPayload =
-        assignedHospital && typeof assignedHospital.lat === 'number' && typeof assignedHospital.lng === 'number'
+        activeHospital && typeof activeHospital.lat === 'number' && typeof activeHospital.lng === 'number'
           ? {
-              placeId: assignedHospital.placeId,
-              name: assignedHospital.name,
-              address: assignedHospital.address || assignedHospital.vicinity,
-              lat: assignedHospital.lat,
-              lng: assignedHospital.lng,
+              placeId: activeHospital.placeId,
+              name: activeHospital.name,
+              address: activeHospital.address || activeHospital.vicinity,
+              lat: activeHospital.lat,
+              lng: activeHospital.lng,
             }
           : undefined
 
@@ -439,13 +616,14 @@ export default function UserDashboard() {
                     </div>
                   ) : null}
 
-                  {assignedHospital ? (
+                  {activeHospital ? (
                     <div className="rounded-2xl border border-sky-500/20 bg-sky-500/10 p-4">
                       <p className="text-xs uppercase tracking-[0.22em] text-sky-100/70">Hospital route</p>
-                      <p className="text-lg font-semibold mt-2">{assignedHospital.name || 'Nearest hospital'}</p>
+                      <p className="text-lg font-semibold mt-2">{activeHospital.name || 'Nearest hospital'}</p>
                       <p className="text-sm text-white/60 mt-1">
-                        {assignedHospital.address || assignedHospital.vicinity || 'Hospital details will update once the route is confirmed.'}
+                        {activeHospital.address || activeHospital.vicinity || 'Hospital details will update once the route is confirmed.'}
                       </p>
+                      <p className="mt-2 text-sm text-sky-100/80">{routePlaceMessage}</p>
                     </div>
                   ) : null}
                 </div>
@@ -463,11 +641,13 @@ export default function UserDashboard() {
                     patient={patientPosition}
                     volunteer={responderPosition}
                     volunteerKey={`user-track-${activeSOS?._id || 'idle'}`}
+                    volunteerPhone={responder?.phone || null}
                     hospitals={hospitals}
+                    excludeUserId={user?.id || null}
                     routeDestination={routeDestination}
-                    patientLabel="You"
+                    patientLabel={rideStatusData?.triage?.helpingSomeoneElse ? 'Pinned incident scene' : 'You'}
                     volunteerLabel={responderRoleLabel}
-                    highlightHospitalPlaceId={assignedHospital?.placeId || null}
+                    highlightHospitalPlaceId={activeHospital?.placeId || null}
                     onRouteUpdate={(nextRoute) => {
                       setRouteSummary(nextRoute)
                     }}
@@ -485,12 +665,37 @@ export default function UserDashboard() {
                 <span className="text-sm text-white/45">{hospitals.length}</span>
               </div>
 
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHospitalCompareMode('best_fit')}
+                  className={`rounded-full border px-3 py-2 text-xs ${
+                    hospitalCompareMode === 'best_fit'
+                      ? 'border-sky-400/40 bg-sky-500/15 text-sky-100'
+                      : 'border-white/10 bg-white/[0.03] text-white/70'
+                  }`}
+                >
+                  Best for injury
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHospitalCompareMode('shortest_distance')}
+                  className={`rounded-full border px-3 py-2 text-xs ${
+                    hospitalCompareMode === 'shortest_distance'
+                      ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-100'
+                      : 'border-white/10 bg-white/[0.03] text-white/70'
+                  }`}
+                >
+                  Shortest route
+                </button>
+              </div>
+
               {hospitals.length === 0 ? (
                 <p className="text-white/55 text-sm mt-4">Hospital lookup is still loading.</p>
               ) : (
                 <div className="space-y-3 mt-4">
-                  {hospitals.slice(0, 3).map((hospital) => {
-                    const isAssigned = assignedHospital?.placeId === hospital.placeId
+                  {rankedHospitals.slice(0, 3).map((hospital) => {
+                    const isAssigned = activeHospital?.placeId === hospital.placeId
                     return (
                       <div
                         key={hospital.placeId}
@@ -501,15 +706,141 @@ export default function UserDashboard() {
                         <div className="flex items-start justify-between gap-3">
                           <div>
                             <p className="font-semibold">{hospital.name}</p>
-                            <p className="text-sm text-white/55 mt-1">{hospital.vicinity || 'Address unavailable'}</p>
+                            <p className="text-sm text-white/55 mt-1">{hospital.address || hospital.vicinity || 'Address unavailable'}</p>
+                            <p className="mt-2 text-xs text-white/45">
+                              {hospital.reason}
+                            </p>
                           </div>
-                          <span className="text-sm text-white/60">
-                            {typeof hospital.distanceKm === 'number' ? `${hospital.distanceKm.toFixed(1)} km` : '--'}
-                          </span>
+                          <div className="text-right text-sm text-white/60">
+                            <p>{typeof hospital.distanceKm === 'number' ? `${hospital.distanceKm.toFixed(1)} km` : '--'}</p>
+                            <p className="mt-1 text-xs text-white/45">{hospital.etaMinutes ? `${hospital.etaMinutes} min` : 'ETA --'}</p>
+                          </div>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedHospitalPreviewId(hospital.placeId)}
+                            className={`rounded-lg border px-3 py-2 text-sm ${
+                              isAssigned
+                                ? 'border-sky-400/40 bg-sky-500/10 text-sky-100'
+                                : 'border-white/15 bg-white/5 text-white/75 hover:border-white/30'
+                            }`}
+                          >
+                            {isAssigned ? 'Showing route' : 'Show route'}
+                          </button>
+                          {hospital.phone ? (
+                            <a
+                              href={`tel:${hospital.phone}`}
+                              className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200 hover:bg-emerald-500/20"
+                            >
+                              Call hospital
+                            </a>
+                          ) : null}
+                          <a
+                            href={`https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${patientPosition?.[0] ?? hospital.lat}%2C${patientPosition?.[1] ?? hospital.lng}%3B${hospital.lat}%2C${hospital.lng}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white/75 hover:border-white/30"
+                          >
+                            Open directions
+                          </a>
                         </div>
                       </div>
                     )
                   })}
+                </div>
+              )}
+            </div>
+
+            <div className="ra-panel p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-semibold">Nearby drivers</h3>
+                  <p className="text-sm text-white/55 mt-1">
+                    Drivers closest to your live location appear here first and are mirrored on the live map.
+                  </p>
+                </div>
+                <span className="text-sm text-white/45">{nearbyDrivers.length}</span>
+              </div>
+
+              {nearbyDrivers.length === 0 ? (
+                <p className="mt-4 text-sm text-white/55">
+                  Waiting for nearby driver locations. Keep location access on so RapidAid can track drivers around you.
+                </p>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  {nearbyDrivers.map((driver) => (
+                    <div
+                      key={`driver-${driver.id}`}
+                      className="rounded-xl border border-emerald-400/15 bg-emerald-500/[0.05] p-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold">{driver.name}</p>
+                          <p className="mt-1 text-sm text-white/55">
+                            Driver • {driver.statusLabel}
+                            {driver.vehicleType ? ` • ${driver.vehicleType}` : ''}
+                            {driver.isDemo ? ' • Demo' : ''}
+                          </p>
+                          {driver.phone ? (
+                            <a
+                              href={`tel:${driver.phone}`}
+                              className="mt-3 inline-flex rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200 transition-colors hover:bg-emerald-500/20"
+                            >
+                              Call driver
+                            </a>
+                          ) : null}
+                        </div>
+                        <span className="text-sm text-white/60">{driver.distanceKm.toFixed(1)} km</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="ra-panel p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-semibold">Nearby volunteers and registered people</h3>
+                  <p className="text-sm text-white/55 mt-1">
+                    Online drivers and volunteers are shown first. Offline nearby registrations stay visible with last saved location.
+                  </p>
+                </div>
+                <span className="text-sm text-white/45">{nearbyVolunteers.length + nearbyNetwork.users.length}</span>
+              </div>
+
+              {nearbyVolunteers.length === 0 && nearbyNetwork.users.length === 0 ? (
+                <p className="mt-4 text-sm text-white/55">Nearby registered people will appear here once location sync is available.</p>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  {nearbyVolunteers.map((person) => (
+                    <div key={`${person.role}-${person.id}`} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold">{person.name}</p>
+                          <p className="mt-1 text-sm text-white/55">
+                            Volunteer • {person.statusLabel}
+                            {person.vehicleType ? ` • ${person.vehicleType}` : ''}
+                            {person.volunteerCode ? ` • Code ${person.volunteerCode}` : ''}
+                            {person.isDemo ? ' • Demo' : ''}
+                          </p>
+                        </div>
+                        <span className="text-sm text-white/60">{person.distanceKm.toFixed(1)} km</span>
+                      </div>
+                    </div>
+                  ))}
+                  {nearbyNetwork.users.slice(0, 3).map((person) => (
+                    <div key={`user-${person.id}`} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold">{person.name}</p>
+                          <p className="mt-1 text-sm text-white/55">Registered user • {person.statusLabel}</p>
+                        </div>
+                        <span className="text-sm text-white/60">{person.distanceKm.toFixed(1)} km</span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>

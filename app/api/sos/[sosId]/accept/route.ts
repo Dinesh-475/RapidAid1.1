@@ -6,6 +6,7 @@ import { SOSRequest } from '@/lib/server/models/SOSRequest'
 import { createActivityLog } from '@/lib/server/services/activity-log'
 import { User } from '@/lib/server/models/User'
 import { normalizeSosStatus } from '@/lib/sos'
+import { emitRealtimeEvent } from '@/lib/server/realtime'
 
 /**
  * POST /api/sos/:sosId/accept
@@ -81,6 +82,9 @@ export async function POST(
       },
       {
         $set: assignmentUpdate,
+        $pull: {
+          rejected_responder_ids: new mongoose.Types.ObjectId(actor.id),
+        },
       },
       { new: true },
     )
@@ -110,6 +114,26 @@ export async function POST(
       sosOwnerId: String(sos.user_id),
       lat: sos.lat ?? undefined,
       lng: sos.lng ?? undefined,
+    })
+
+    await emitRealtimeEvent({
+      event: 'sos-status-updated',
+      payload: {
+        sosId: String(sos._id),
+        userId: String(sos.user_id),
+        status: 'assigned',
+        responder: {
+          id: actor.id,
+          role: actor.role,
+          name: responderName,
+          phone: responderPhone || null,
+          vehicleType: responderVehicleType || null,
+          vehicleNumber: responderVehicleNumber || null,
+        },
+      },
+      userIds: [String(sos.user_id)],
+      roles: ['admin', 'volunteer', 'driver'],
+      sosId: String(sos._id),
     })
 
     return NextResponse.json({ item: sos }, { status: 200 })

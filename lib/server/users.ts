@@ -51,6 +51,10 @@ export function buildUserId(role: string, phone: string, date = new Date()) {
   return `${String(role).toLowerCase()}_${phone}_${yyyy}${mm}${dd}`
 }
 
+export function generateVolunteerCode() {
+  return String(Math.floor(100000 + Math.random() * 900000))
+}
+
 export function getInitialStatus(role: RegistrationRole): ApprovalStatus {
   return role === 'Admin' ? 'approved' : 'pending'
 }

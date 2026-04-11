@@ -67,6 +67,7 @@ function getOptionLabel<T extends readonly { value: string; label: string }[]>(
 
 export function createInitialTriageFormState(): TriageFormState {
   return {
+    helpingSomeoneElse: false,
     gender: '',
     approximateAge: '',
     injuryType: '',
@@ -120,6 +121,10 @@ export function isTriageFormValid(value: TriageFormState) {
 export function buildTriageSummary(value: TriageFormState) {
   const parts: string[] = []
 
+  if (value.helpingSomeoneElse) {
+    parts.push('Helping someone else')
+  }
+
   const genderLabel = getOptionLabel(TRIAGE_GENDER_OPTIONS, value.gender)
   if (genderLabel) parts.push(genderLabel)
 
@@ -170,6 +175,7 @@ export function buildTriagePayload({
   selectedHospital: SelectedHospitalSnapshot | null
 }): TriagePayload {
   return {
+    helpingSomeoneElse: value.helpingSomeoneElse === true,
     gender: value.gender || 'prefer_not_to_say',
     approximateAge: Number(value.approximateAge),
     injuryType: value.injuryType || 'other',
@@ -188,6 +194,8 @@ export function buildTriagePayload({
           placeId: selectedHospital.placeId || null,
           name: selectedHospital.name || null,
           address: selectedHospital.address || null,
+          phone:
+            typeof selectedHospital.phone === 'string' ? selectedHospital.phone : null,
           lat: typeof selectedHospital.lat === 'number' ? selectedHospital.lat : null,
           lng: typeof selectedHospital.lng === 'number' ? selectedHospital.lng : null,
         }

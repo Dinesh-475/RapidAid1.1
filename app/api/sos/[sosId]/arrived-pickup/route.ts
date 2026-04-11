@@ -4,6 +4,7 @@ import { connectDb } from '@/lib/server/db'
 import { authenticateRequest, assertRole } from '@/lib/server/auth'
 import { SOSRequest } from '@/lib/server/models/SOSRequest'
 import { createActivityLog } from '@/lib/server/services/activity-log'
+import { emitRealtimeEvent } from '@/lib/server/realtime'
 
 export async function POST(
   req: NextRequest,
@@ -49,6 +50,18 @@ export async function POST(
       sosOwnerId: String(sos.user_id),
       lat: sos.lat ?? undefined,
       lng: sos.lng ?? undefined,
+    })
+
+    await emitRealtimeEvent({
+      event: 'sos-status-updated',
+      payload: {
+        sosId: String(sos._id),
+        userId: String(sos.user_id),
+        status: 'arrived_pickup',
+      },
+      userIds: [String(sos.user_id)],
+      roles: ['admin'],
+      sosId: String(sos._id),
     })
 
     return NextResponse.json({ item: sos }, { status: 200 })

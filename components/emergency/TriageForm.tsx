@@ -50,6 +50,35 @@ export function TriageForm({
       </div>
 
       <div className="space-y-2">
+        <p className="text-sm font-dm-sans text-white/88">Are you helping someone else?</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {[
+            { value: false, label: 'No, this is for me' },
+            { value: true, label: 'Yes, I am helping someone' },
+          ].map((option) => (
+            <button
+              key={String(option.value)}
+              type="button"
+              onClick={() => updateField('helpingSomeoneElse', option.value)}
+              className={`rounded-xl border px-4 py-3 text-left text-sm transition ${
+                value.helpingSomeoneElse === option.value
+                  ? 'border-sky-400/40 bg-sky-400/10 text-white'
+                  : 'border-white/10 bg-white/[0.03] text-white/75 hover:border-white/20'
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        {value.helpingSomeoneElse ? (
+          <p className="text-xs leading-5 text-amber-200/85">
+            RapidAid will pin the current scene location so drivers and volunteers can still reach the injured person
+            even if the reporter moves away later.
+          </p>
+        ) : null}
+      </div>
+
+      <div className="space-y-2">
         <p className="text-sm font-dm-sans text-white/88">Patient gender</p>
         <div className="grid gap-2 sm:grid-cols-2">
           {TRIAGE_GENDER_OPTIONS.map((option) => (

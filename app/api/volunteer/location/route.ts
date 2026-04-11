@@ -4,6 +4,7 @@ import { connectDb } from '@/lib/server/db'
 import { authenticateRequest, assertRole } from '@/lib/server/auth'
 import { SOSRequest } from '@/lib/server/models/SOSRequest'
 import { VolunteerLocation } from '@/lib/server/models/VolunteerLocation'
+import { emitRealtimeEvent } from '@/lib/server/realtime'
 
 /**
  * POST /api/volunteer/location
@@ -53,6 +54,23 @@ export async function POST(req: NextRequest) {
       { $set: { lat, lng } },
       { new: true, upsert: true },
     )
+
+    await emitRealtimeEvent({
+      event: 'location-update',
+      payload: {
+        sosId,
+        rideId: sosId,
+        userId: String(sos.user_id),
+        driverId: actor.role === 'driver' ? actor.id : undefined,
+        responderId: actor.id,
+        actorRole: actor.role,
+        lat,
+        lng,
+      },
+      userIds: [String(sos.user_id)],
+      roles: ['admin', 'volunteer', 'driver'],
+      sosId,
+    })
 
     return NextResponse.json({ item }, { status: 200 })
   } catch (error) {

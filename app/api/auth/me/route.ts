@@ -17,6 +17,7 @@ export async function GET(req: NextRequest) {
         user: {
           id: String(user._id),
           userId: user.userId,
+          volunteerCode: user.volunteerCode || null,
           email: user.email,
           phone: user.phone,
           name: user.name,
@@ -59,6 +60,7 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json()
 
     const updates: Record<string, string | boolean> = {}
+    const numericUpdates: Record<string, number> = {}
     if (typeof body?.phone === 'string') updates.phone = body.phone.trim()
     if (typeof body?.vehicleType === 'string') updates.vehicleType = body.vehicleType.trim()
     if (typeof body?.vehicleNumber === 'string') updates.vehicleNumber = body.vehicleNumber.trim()
@@ -70,8 +72,32 @@ export async function PATCH(req: NextRequest) {
     if (typeof body?.available === 'boolean') {
       updates['driverProfile.availabilityStatus'] = body.available ? 'Available' : 'Offline'
     }
+    if (Number.isFinite(Number(body?.currentLat)) && Number.isFinite(Number(body?.currentLng))) {
+      numericUpdates.currentLat = Number(body.currentLat)
+      numericUpdates.currentLng = Number(body.currentLng)
+    }
 
-    const user = await User.findByIdAndUpdate(actor.id, { $set: updates }, { new: true }).lean()
+    const updateDoc: Record<string, unknown> = {
+      $set: {
+        ...updates,
+        ...numericUpdates,
+        ...(Number.isFinite(numericUpdates.currentLat) && Number.isFinite(numericUpdates.currentLng)
+          ? {
+              currentLocation: {
+                type: 'Point',
+                coordinates: [numericUpdates.currentLng, numericUpdates.currentLat],
+              },
+              lastSeen: new Date(),
+            }
+          : typeof body?.available === 'boolean'
+            ? {
+                lastSeen: new Date(),
+              }
+            : {}),
+      },
+    }
+
+    const user = await User.findByIdAndUpdate(actor.id, updateDoc, { new: true }).lean()
     if (!user) {
       return NextResponse.json({ error: { code: 'NOT_FOUND', message: 'User not found.' } }, { status: 404 })
     }
@@ -81,6 +107,7 @@ export async function PATCH(req: NextRequest) {
         user: {
           id: String(user._id),
           userId: user.userId,
+          volunteerCode: user.volunteerCode || null,
           email: user.email,
           phone: user.phone,
           name: user.name,

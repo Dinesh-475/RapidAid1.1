@@ -63,6 +63,7 @@ export async function GET(req: NextRequest) {
     if (actor.role === 'volunteer' || actor.role === 'driver') {
       const wantsPending = typeof status === 'string' && normalizeSosStatus(status) === 'pending'
       const responder = await User.findById(actor.id).select('available').lean()
+      const actorObjectId = new mongoose.Types.ObjectId(actor.id)
       if (wantsPending) {
         if (responder?.available === false) {
           return NextResponse.json({ items: [] }, { status: 200 })
@@ -83,7 +84,10 @@ export async function GET(req: NextRequest) {
             return NextResponse.json({ items: [] }, { status: 200 })
           }
 
-          const pendingItems = await SOSRequest.find({ status: { $in: ['pending', 'open'] } })
+          const pendingItems = await SOSRequest.find({
+            status: { $in: ['pending', 'open'] },
+            rejected_responder_ids: { $ne: actorObjectId },
+          })
             .sort({ createdAt: -1 })
             .limit(100)
             .lean()
@@ -98,14 +102,23 @@ export async function GET(req: NextRequest) {
                 Number(driver.currentLng),
               ),
             }))
-            .filter((item) => Number.isFinite(item.distanceMeters) && item.distanceMeters <= 5000)
+            .filter(
+              (item) =>
+                Number.isFinite(item.lat) &&
+                Number.isFinite(item.lng) &&
+                Number.isFinite(item.distanceMeters) &&
+                item.distanceMeters <= 5000,
+            )
             .sort((a, b) => a.distanceMeters - b.distanceMeters)
             .slice(0, Math.min(limit, 5))
 
           return NextResponse.json({ items: nearbyItems }, { status: 200 })
         }
 
-        const items = await SOSRequest.find({ status: { $in: ['pending', 'open'] } })
+        const items = await SOSRequest.find({
+          status: { $in: ['pending', 'open'] },
+          rejected_responder_ids: { $ne: actorObjectId },
+        })
           .sort({ createdAt: -1 })
           .limit(limit)
           .lean()
@@ -256,6 +269,7 @@ function normalizeTriagePayload(input: unknown): TriagePayload | null {
   const timestamp = typeof payload.timestamp === 'string' ? payload.timestamp : new Date().toISOString()
 
   return {
+    helpingSomeoneElse: payload.helpingSomeoneElse === true,
     gender: typeof payload.gender === 'string' ? payload.gender : 'prefer_not_to_say',
     approximateAge: Number(payload.approximateAge || 0),
     injuryType: typeof payload.injuryType === 'string' ? payload.injuryType : 'other',
@@ -280,6 +294,10 @@ function normalizeTriagePayload(input: unknown): TriagePayload | null {
           address:
             typeof payload.selectedHospital.address === 'string'
               ? payload.selectedHospital.address
+              : null,
+          phone:
+            typeof payload.selectedHospital.phone === 'string'
+              ? payload.selectedHospital.phone
               : null,
           lat:
             typeof payload.selectedHospital.lat === 'number' ? payload.selectedHospital.lat : null,

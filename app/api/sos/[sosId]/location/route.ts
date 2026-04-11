@@ -3,6 +3,7 @@ import mongoose from 'mongoose'
 import { connectDb } from '@/lib/server/db'
 import { authenticateRequest, assertRole, getBearerToken } from '@/lib/server/auth'
 import { SOSRequest } from '@/lib/server/models/SOSRequest'
+import { emitRealtimeEvent } from '@/lib/server/realtime'
 
 /**
  * PATCH /api/sos/:sosId/location
@@ -85,6 +86,20 @@ export async function PATCH(
         { status: 409 },
       )
     }
+
+    await emitRealtimeEvent({
+      event: 'location-update',
+      payload: {
+        sosId: String(updated._id),
+        rideId: String(updated._id),
+        userId: String(updated.user_id),
+        lat: updated.lat ?? lat,
+        lng: updated.lng ?? lng,
+      },
+      userIds: [String(updated.user_id)],
+      roles: ['admin', 'volunteer', 'driver'],
+      sosId: String(updated._id),
+    })
 
     return NextResponse.json(
       {

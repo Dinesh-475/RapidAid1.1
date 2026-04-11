@@ -37,6 +37,7 @@ export async function GET(req: NextRequest) {
         { name: { $regex: escapedSearch, $options: 'i' } },
         { email: { $regex: escapedSearch, $options: 'i' } },
         { userId: { $regex: escapedSearch, $options: 'i' } },
+        { volunteerCode: { $regex: escapedSearch, $options: 'i' } },
         { phone: { $regex: normalizedPhone || escapedSearch, $options: 'i' } },
         { vehicleType: { $regex: escapedSearch, $options: 'i' } },
         { licenseNumber: { $regex: escapedSearch, $options: 'i' } },
@@ -60,6 +61,7 @@ export async function GET(req: NextRequest) {
         items: users.map((user) => ({
           id: String(user._id),
           userId: user.userId,
+          volunteerCode: user.volunteerCode || null,
           role: user.role.toLowerCase(),
           name: user.name,
           phone: user.phone,
@@ -96,8 +98,8 @@ export async function GET(req: NextRequest) {
           createdAt: user.createdAt,
           lastSeen: user.lastSeen || null,
           loginHistory: user.loginHistory || [],
-          currentLat: user.available ? user.currentLat ?? null : null,
-          currentLng: user.available ? user.currentLng ?? null : null,
+          currentLat: user.currentLat ?? null,
+          currentLng: user.currentLng ?? null,
           available: user.available,
         })),
       },
@@ -165,6 +167,11 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: { code: 'BAD_REQUEST', message: 'Valid id and action are required.' } }, { status: 400 })
     }
 
+    const existing = await User.findById(id).select('role').lean()
+    if (!existing) {
+      return NextResponse.json({ error: { code: 'NOT_FOUND', message: 'User not found.' } }, { status: 404 })
+    }
+
     const nextStatus = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'blocked'
     const approvalFlags = getApprovalFlags(nextStatus)
     const $set: Record<string, unknown> = {
@@ -175,6 +182,10 @@ export async function PATCH(req: NextRequest) {
     }
     const $unset: Record<string, 1> = {}
 
+    if (existing.role === 'Driver') {
+      $set['driverProfile.availabilityStatus'] = 'Offline'
+    }
+
     if (action === 'approve') {
       $set.approvedBy = new mongoose.Types.ObjectId(actor.id)
       $set.approvedAt = new Date()
@@ -183,6 +194,7 @@ export async function PATCH(req: NextRequest) {
       $unset.approvedAt = 1
       $unset.currentLat = 1
       $unset.currentLng = 1
+      $unset.currentLocation = 1
     }
 
     const updateDoc = Object.keys($unset).length > 0 ? { $set, $unset } : { $set }

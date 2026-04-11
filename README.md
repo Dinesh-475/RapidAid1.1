@@ -4,7 +4,7 @@ Role-based SOS emergency web app with live tracking, responder coordination, and
 
 ## Setup
 1. Copy `.env.example` -> `.env.local`
-2. Fill all required values (especially MongoDB + Google Maps keys)
+2. Fill all required values (especially MongoDB + JWT secrets)
 3. Install dependencies:
    - `npm install`
 4. Start dev server:
@@ -20,8 +20,7 @@ Role-based SOS emergency web app with live tracking, responder coordination, and
 - `ADMIN_REGISTRATION_CODE`
 - `MONGODB_URI`
 - `MONGODB_DB`
-- `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`
-- `NEXT_PUBLIC_ENABLE_GOOGLE_MAPS`
+- `NEXT_PUBLIC_ENABLE_FREE_MAPS`
 - `NEXT_PUBLIC_REALTIME_URL`
 - `REALTIME_SERVER_URL`
 - `REALTIME_SERVER_SECRET`
@@ -29,8 +28,7 @@ Role-based SOS emergency web app with live tracking, responder coordination, and
 ## Security Before Deployment
 1. Keep `.env.local` and `backend/.env` private and never commit them.
 2. Set a unique `ADMIN_REGISTRATION_CODE` per environment.
-3. Restrict the Google Maps key by domain and API scope in Google Cloud Console.
-4. Rotate any JWT, MongoDB, or Maps secrets that were ever pasted into chats or screenshots.
+3. Rotate any JWT or MongoDB secrets that were ever pasted into chats or screenshots.
 5. Prefer a dedicated MongoDB Atlas user with least privilege for this app.
 
 ## Current Role Routes

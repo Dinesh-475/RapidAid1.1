@@ -526,6 +526,123 @@ html.dark {
     background: rgba(255, 255, 255, 0.1);
   }
 
+  .rapid-aid-map-pin-wrapper {
+    background: transparent;
+    border: 0;
+  }
+
+  .rapid-aid-map-pin {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.2rem;
+    height: 2.2rem;
+    border-radius: 999px;
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    color: #fff;
+    font-size: 0.9rem;
+    font-weight: 700;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+    position: relative;
+  }
+
+  .rapid-aid-map-pin::after {
+    content: '';
+    position: absolute;
+    bottom: -0.45rem;
+    left: 50%;
+    width: 0.8rem;
+    height: 0.8rem;
+    border-right: 2px solid rgba(255, 255, 255, 0.9);
+    border-bottom: 2px solid rgba(255, 255, 255, 0.9);
+    background: inherit;
+    transform: translateX(-50%) rotate(45deg);
+    border-bottom-right-radius: 0.2rem;
+  }
+
+  .rapid-aid-map-pin-user {
+    background: #7f1d1d;
+  }
+
+  .rapid-aid-map-pin-responder {
+    background: #1d4ed8;
+  }
+
+  .rapid-aid-map-pin-hospital {
+    background: #92400e;
+  }
+
+  .rapid-aid-map-pin-destination {
+    background: #14532d;
+  }
+
+  .leaflet-tooltip.rapid-aid-map-label {
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(5, 5, 5, 0.92);
+    color: #fff;
+    padding: 0.38rem 0.68rem;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+
+  .leaflet-tooltip-top.rapid-aid-map-label::before {
+    border-top-color: rgba(5, 5, 5, 0.92);
+  }
+
+  .leaflet-tooltip.rapid-aid-map-label-user {
+    background: rgba(127, 29, 29, 0.96);
+  }
+
+  .leaflet-tooltip-top.rapid-aid-map-label-user::before {
+    border-top-color: rgba(127, 29, 29, 0.96);
+  }
+
+  .leaflet-tooltip.rapid-aid-map-label-responder {
+    background: rgba(29, 78, 216, 0.96);
+  }
+
+  .leaflet-tooltip-top.rapid-aid-map-label-responder::before {
+    border-top-color: rgba(29, 78, 216, 0.96);
+  }
+
+  .leaflet-tooltip.rapid-aid-map-label-hospital {
+    background: rgba(146, 64, 14, 0.96);
+  }
+
+  .leaflet-tooltip-top.rapid-aid-map-label-hospital::before {
+    border-top-color: rgba(146, 64, 14, 0.96);
+  }
+
+  .leaflet-tooltip.rapid-aid-map-label-destination {
+    background: rgba(20, 83, 45, 0.97);
+  }
+
+  .leaflet-tooltip-top.rapid-aid-map-label-destination::before {
+    border-top-color: rgba(20, 83, 45, 0.97);
+  }
+
+  .leaflet-popup.rapid-aid-map-popup .leaflet-popup-content-wrapper {
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(9, 9, 9, 0.97);
+    color: #fff;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.32);
+  }
+
+  .leaflet-popup.rapid-aid-map-popup .leaflet-popup-content {
+    margin: 14px 16px 16px;
+  }
+
+  .leaflet-popup.rapid-aid-map-popup .leaflet-popup-tip {
+    background: rgba(9, 9, 9, 0.97);
+  }
+
+  .leaflet-popup.rapid-aid-map-popup .leaflet-popup-close-button {
+    color: rgba(255, 255, 255, 0.8);
+  }
+
   .ra-banner {
     border-radius: 1.25rem;
     padding: 1rem;

@@ -104,6 +104,7 @@ export async function GET(
                 placeId: sos.hospital_place_id || null,
                 name: sos.hospital_name || null,
                 address: sos.hospital_address || null,
+                phone: sos.triage?.selectedHospital?.phone || null,
                 lat: sos.hospital_lat ?? null,
                 lng: sos.hospital_lng ?? null,
               }

@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-type GooglePlaceResult = {
-  place_id: string
-  name: string
-  vicinity?: string
-  geometry?: {
-    location?: { lat: number; lng: number }
-  }
+type NominatimResult = {
+  place_id?: number | string
+  lat?: string
+  lon?: string
+  display_name?: string
+  name?: string
+  type?: string
+  class?: string
+  address?: Record<string, string>
+  extratags?: Record<string, string>
 }
 
 type OverpassElement = {
@@ -26,9 +29,12 @@ type NormalizedHospital = {
   placeId: string
   name: string
   vicinity?: string
+  address?: string
+  phone?: string
   lat: number
   lng: number
 }
+
 const MAX_RESULTS = 30
 
 function error(status: number, code: string, message: string) {
@@ -44,31 +50,90 @@ function haversineKm(aLat: number, aLng: number, bLat: number, bLng: number) {
   const lat2 = toRad(bLat)
   const sinLat = Math.sin(dLat / 2)
   const sinLng = Math.sin(dLng / 2)
-  const a =
-    sinLat * sinLat +
-    Math.cos(lat1) * Math.cos(lat2) * sinLng * sinLng
+  const distance =
+    sinLat * sinLat + Math.cos(lat1) * Math.cos(lat2) * sinLng * sinLng
 
-  return earthRadiusKm * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)))
+  return earthRadiusKm * (2 * Math.atan2(Math.sqrt(distance), Math.sqrt(1 - distance)))
 }
 
-function normalizeGoogleHospitals(
-  results: GooglePlaceResult[],
+function formatAddress(address: Record<string, string> | undefined) {
+  if (!address) return undefined
+  const parts = [
+    address.house_number,
+    address.road,
+    address.suburb,
+    address.city || address.town || address.village,
+    address.state,
+  ].filter(Boolean)
+  return parts.length > 0 ? parts.join(', ') : undefined
+}
+
+function normalizeName(value: string | undefined) {
+  const trimmed = String(value || '').trim()
+  if (!trimmed) return 'Hospital'
+  const [firstPart] = trimmed.split(',')
+  return firstPart.trim() || 'Hospital'
+}
+
+function pickPhone(tags: Record<string, string> | undefined) {
+  if (!tags) return undefined
+  const rawPhone =
+    tags.phone ||
+    tags['contact:phone'] ||
+    tags['phone:mobile'] ||
+    tags.mobile
+
+  const trimmed = String(rawPhone || '').trim()
+  return trimmed || undefined
+}
+
+function buildSearchBounds(lat: number, lng: number, radiusMeters: number) {
+  const latDelta = radiusMeters / 111_320
+  const lngDelta = radiusMeters / (111_320 * Math.max(Math.cos((lat * Math.PI) / 180), 0.2))
+
+  return {
+    minLat: lat - latDelta,
+    maxLat: lat + latDelta,
+    minLng: lng - lngDelta,
+    maxLng: lng + lngDelta,
+  }
+}
+
+function normalizeNominatimHospitals(
+  results: NominatimResult[],
   lat: number,
   lng: number,
   safeRadius: number,
 ) {
-  return results
-    .filter((r) => r.place_id && r.name && r.geometry?.location)
-    .map((r) => ({
-      distanceKm: haversineKm(lat, lng, r.geometry!.location!.lat, r.geometry!.location!.lng),
-      placeId: r.place_id,
-      name: r.name,
-      vicinity: r.vicinity,
-      lat: r.geometry!.location!.lat,
-      lng: r.geometry!.location!.lng,
-    }))
-    .filter((hospital) => hospital.distanceKm <= safeRadius / 1000)
-    .sort((a, b) => a.distanceKm - b.distanceKm)
+  const dedupe = new Set<string>()
+  const hospitals: NormalizedHospital[] = []
+
+  for (const result of results) {
+    const hLat = Number(result.lat)
+    const hLng = Number(result.lon)
+    if (!Number.isFinite(hLat) || !Number.isFinite(hLng)) continue
+
+    const distanceKm = haversineKm(lat, lng, hLat, hLng)
+    if (distanceKm > safeRadius / 1000) continue
+
+    const name = normalizeName(result.name || result.display_name)
+    const key = `${name.toLowerCase()}::${hLat.toFixed(6)}::${hLng.toFixed(6)}`
+    if (dedupe.has(key)) continue
+    dedupe.add(key)
+
+    hospitals.push({
+      placeId: `nominatim-${String(result.place_id || key)}`,
+      name,
+      vicinity: formatAddress(result.address) || result.display_name,
+      address: formatAddress(result.address) || result.display_name,
+      phone: pickPhone(result.extratags),
+      lat: hLat,
+      lng: hLng,
+      distanceKm: Number(distanceKm.toFixed(2)),
+    })
+  }
+
+  return hospitals.sort((a, b) => a.distanceKm - b.distanceKm)
 }
 
 function formatOsmVicinity(tags: Record<string, string> | undefined) {
@@ -78,6 +143,7 @@ function formatOsmVicinity(tags: Record<string, string> | undefined) {
     tags['addr:street'],
     tags['addr:suburb'],
     tags['addr:city'],
+    tags['addr:state'],
   ].filter(Boolean)
   return parts.length ? parts.join(', ') : undefined
 }
@@ -96,30 +162,59 @@ function normalizeOverpassHospitals(
     const rawLng = typeof element.lon === 'number' ? element.lon : element.center?.lon
     if (typeof rawLat !== 'number' || typeof rawLng !== 'number') continue
 
-    const hLat = rawLat
-    const hLng = rawLng
-
     const tags = element.tags || {}
     const name = tags.name?.trim() || 'Hospital'
-    const placeId = `osm-${element.type}-${element.id}`
-    const key = `${name.toLowerCase()}::${hLat.toFixed(6)}::${hLng.toFixed(6)}`
+    const key = `${name.toLowerCase()}::${rawLat.toFixed(6)}::${rawLng.toFixed(6)}`
     if (dedupe.has(key)) continue
     dedupe.add(key)
 
-    const distanceKm = haversineKm(lat, lng, hLat, hLng)
+    const distanceKm = haversineKm(lat, lng, rawLat, rawLng)
     if (distanceKm > safeRadius / 1000) continue
 
     hospitals.push({
-      placeId,
+      placeId: `osm-${element.type}-${element.id}`,
       name,
       vicinity: formatOsmVicinity(tags),
-      lat: hLat,
-      lng: hLng,
-      distanceKm,
+      address: formatOsmVicinity(tags),
+      phone: pickPhone(tags),
+      lat: rawLat,
+      lng: rawLng,
+      distanceKm: Number(distanceKm.toFixed(2)),
     })
   }
 
   return hospitals.sort((a, b) => a.distanceKm - b.distanceKm)
+}
+
+async function fetchFromNominatim(lat: number, lng: number, safeRadius: number) {
+  const bounds = buildSearchBounds(lat, lng, safeRadius)
+  const url = new URL('https://nominatim.openstreetmap.org/search')
+  url.searchParams.set('q', 'hospital')
+  url.searchParams.set('format', 'jsonv2')
+  url.searchParams.set('limit', String(MAX_RESULTS))
+  url.searchParams.set('bounded', '1')
+  url.searchParams.set('addressdetails', '1')
+  url.searchParams.set('extratags', '1')
+  url.searchParams.set(
+    'viewbox',
+    `${bounds.minLng},${bounds.maxLat},${bounds.maxLng},${bounds.minLat}`,
+  )
+
+  const res = await fetch(url.toString(), {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      'User-Agent': 'RapidAid/1.0 (hospital lookup)',
+      'Accept-Language': 'en',
+    },
+  })
+
+  if (!res.ok) {
+    throw new Error(`Nominatim returned ${res.status}`)
+  }
+
+  const payload = (await res.json()) as NominatimResult[]
+  return normalizeNominatimHospitals(Array.isArray(payload) ? payload : [], lat, lng, safeRadius)
 }
 
 async function fetchFromOverpass(lat: number, lng: number, safeRadius: number) {
@@ -143,7 +238,10 @@ async function fetchFromOverpass(lat: number, lng: number, safeRadius: number) {
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        headers: {
+          'Content-Type': 'text/plain;charset=UTF-8',
+          'User-Agent': 'RapidAid/1.0 (hospital lookup fallback)',
+        },
         body: query,
       })
 
@@ -152,22 +250,16 @@ async function fetchFromOverpass(lat: number, lng: number, safeRadius: number) {
       }
 
       const payload = (await res.json()) as { elements?: OverpassElement[] }
-      const elements = Array.isArray(payload?.elements) ? payload.elements : []
-      return normalizeOverpassHospitals(elements, lat, lng, safeRadius)
-    } catch (e) {
-      lastError = e instanceof Error ? e.message : 'Unknown OSM error'
+      return normalizeOverpassHospitals(Array.isArray(payload?.elements) ? payload.elements : [], lat, lng, safeRadius)
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : 'Unknown OSM error'
     }
   }
 
   throw new Error(lastError || 'Unable to fetch nearby hospitals from OSM.')
 }
 
-/**
- * GET /api/hospitals?lat=...&lng=...&radius=...
- *
- * Server proxy for Google Places nearbySearch (type=hospital).
- * Keeps the API key off the frontend.
- */
+// ✅ PHASE 1 – BUGS FIXED + GOOGLE REMOVED + FREE LEAFLET ADDED
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const latRaw = searchParams.get('lat')
@@ -182,45 +274,45 @@ export async function GET(req: NextRequest) {
     return error(400, 'BAD_REQUEST', 'Query params `lat` and `lng` are required.')
   }
 
-  // Basic bounding / sanitization to reduce abuse.
   if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
     return error(400, 'BAD_REQUEST', 'Latitude/longitude out of range.')
   }
 
-  const safeRadius = Math.max(1, Math.min(radius || 5000, 5000))
-  const apiKey = process.env.GOOGLE_PLACES_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+  const safeRadius = Math.max(250, Math.min(radius || 5000, 10000))
 
   try {
-    if (apiKey) {
-      const googleUrl = new URL('https://maps.googleapis.com/maps/api/place/nearbysearch/json')
-      googleUrl.searchParams.set('location', `${lat},${lng}`)
-      googleUrl.searchParams.set('rankby', 'distance')
-      googleUrl.searchParams.set('type', 'hospital')
-      googleUrl.searchParams.set('key', apiKey)
-
-      const googleRes = await fetch(googleUrl.toString(), { method: 'GET' })
-      const payload = await googleRes.json()
-      const status = payload?.status
-
-      if (status === 'OK' || status === 'ZERO_RESULTS') {
-        const results = (payload?.results || []) as GooglePlaceResult[]
-        const hospitals = normalizeGoogleHospitals(results, lat, lng, safeRadius).slice(0, MAX_RESULTS)
-        return NextResponse.json({ hospitals, source: 'google' })
-      }
-
-      // If Google is misconfigured (key/billing/referer), automatically fall back to OSM.
-      const osmHospitals = (await fetchFromOverpass(lat, lng, safeRadius)).slice(0, MAX_RESULTS)
+    const nominatimHospitals = await fetchFromNominatim(lat, lng, safeRadius)
+    if (nominatimHospitals.length > 0) {
       return NextResponse.json({
-        hospitals: osmHospitals,
-        source: 'osm',
-        warning: `Google Places error: ${status || 'UNKNOWN'}. Using OSM fallback.`,
+        hospitals: nominatimHospitals.slice(0, MAX_RESULTS),
+        source: 'nominatim',
       })
     }
 
-    const osmHospitals = (await fetchFromOverpass(lat, lng, safeRadius)).slice(0, MAX_RESULTS)
-    return NextResponse.json({ hospitals: osmHospitals, source: 'osm' })
-  } catch (e) {
-    const message = e instanceof Error ? e.message : 'Unknown error'
-    return error(502, 'HOSPITAL_LOOKUP_FAILED', message)
+    const overpassHospitals = await fetchFromOverpass(lat, lng, safeRadius)
+    return NextResponse.json({
+      hospitals: overpassHospitals.slice(0, MAX_RESULTS),
+      source: 'overpass',
+    })
+  } catch (nominatimError) {
+    try {
+      const overpassHospitals = await fetchFromOverpass(lat, lng, safeRadius)
+      return NextResponse.json({
+        hospitals: overpassHospitals.slice(0, MAX_RESULTS),
+        source: 'overpass',
+        warning:
+          nominatimError instanceof Error
+            ? `Nominatim lookup failed: ${nominatimError.message}. Using Overpass fallback.`
+            : 'Nominatim lookup failed. Using Overpass fallback.',
+      })
+    } catch (overpassError) {
+      const message =
+        overpassError instanceof Error
+          ? overpassError.message
+          : nominatimError instanceof Error
+            ? nominatimError.message
+            : 'Unknown hospital lookup error'
+      return error(502, 'HOSPITAL_LOOKUP_FAILED', message)
+    }
   }
 }

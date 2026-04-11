@@ -8,6 +8,7 @@ const sosRequestSchema = new Schema(
     volunteer_id: { type: Schema.Types.ObjectId, required: false, index: true, ref: 'User' },
     assigned_volunteer_id: { type: Schema.Types.ObjectId, required: false, index: true, ref: 'User' },
     assigned_driver_id: { type: Schema.Types.ObjectId, required: false, index: true, ref: 'User' },
+    rejected_responder_ids: [{ type: Schema.Types.ObjectId, required: false, ref: 'User' }],
     responder_type: { type: String, required: false, enum: ['volunteer', 'driver'] },
     responder_name: { type: String, required: false, trim: true },
     volunteer_phone: { type: String, required: false },
@@ -18,6 +19,7 @@ const sosRequestSchema = new Schema(
     lng: { type: Number, required: false },
     notes: { type: String, required: false },
     triage: {
+      helpingSomeoneElse: { type: Boolean, required: false, default: false },
       gender: { type: String, required: false, trim: true },
       approximateAge: { type: Number, required: false },
       injuryType: { type: String, required: false, trim: true },
@@ -37,6 +39,7 @@ const sosRequestSchema = new Schema(
         placeId: { type: String, required: false, trim: true },
         name: { type: String, required: false, trim: true },
         address: { type: String, required: false, trim: true },
+        phone: { type: String, required: false, trim: true },
         lat: { type: Number, required: false },
         lng: { type: Number, required: false },
       },
@@ -60,6 +63,7 @@ const sosRequestSchema = new Schema(
 sosRequestSchema.index({ user_id: 1, createdAt: -1 })
 sosRequestSchema.index({ volunteer_id: 1, createdAt: -1 })
 sosRequestSchema.index({ status: 1, createdAt: -1 })
+sosRequestSchema.index({ status: 1, rejected_responder_ids: 1, createdAt: -1 })
 
 export type SOSRequestDocument = InferSchemaType<typeof sosRequestSchema> & {
   _id: mongoose.Types.ObjectId

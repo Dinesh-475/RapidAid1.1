@@ -123,73 +123,23 @@ async function getBestAccuratePosition(): Promise<ResolvedLocation> {
     throw new Error('Geolocation is not available on this device.')
   }
 
+  const recentCached = readLastKnownLocation(45 * 60 * 1000)
+  if (recentCached && recentCached.accuracy <= 120) {
+    return recentCached
+  }
+
   let lastGeoError: GeolocationPositionError | null = null
 
   try {
-    const highAccuracyPosition = await new Promise<GeolocationPosition>((resolve, reject) => {
-      let bestPosition: GeolocationPosition | null = null
-      let settled = false
-      let watchId: number | null = null
-      let timeoutId: ReturnType<typeof setTimeout> | null = null
-
-      const finish = (position: GeolocationPosition | null, error?: GeolocationPositionError | null) => {
-        if (settled) return
-        settled = true
-        if (watchId !== null) navigator.geolocation.clearWatch(watchId)
-        if (timeoutId) clearTimeout(timeoutId)
-
-        if (position) {
-          resolve(position)
-          return
-        }
-        reject(error || new Error('Unable to detect your exact location.'))
-      }
-
-      watchId = navigator.geolocation.watchPosition(
-        (position) => {
-          if (!bestPosition || position.coords.accuracy < bestPosition.coords.accuracy) {
-            bestPosition = position
-          }
-          if (position.coords.accuracy <= 25) {
-            finish(position)
-          }
-        },
-        (error) => {
-          lastGeoError = error
-          if (error.code === GEO_PERMISSION_DENIED) {
-            finish(null, error)
-          }
-        },
-        {
-          enableHighAccuracy: true,
-          maximumAge: 0,
-          timeout: 20000,
-        },
-      )
-
-      timeoutId = setTimeout(() => finish(bestPosition, lastGeoError), 18000)
-    })
-
-    const lat = highAccuracyPosition.coords.latitude
-    const lng = highAccuracyPosition.coords.longitude
-    const accuracy = Math.max(1, Math.round(highAccuracyPosition.coords.accuracy))
-    saveLastKnownLocation(lat, lng, accuracy)
-    return { lat, lng, accuracy, source: 'gps' }
-  } catch (error) {
-    const geoError = asGeolocationError(error)
-    if (geoError) lastGeoError = geoError
-  }
-
-  try {
-    const balancedPosition = await getCurrentPositionOnce({
+    const quickPosition = await getCurrentPositionOnce({
       enableHighAccuracy: false,
       maximumAge: 120000,
-      timeout: 12000,
+      timeout: 3500,
     })
 
-    const lat = balancedPosition.coords.latitude
-    const lng = balancedPosition.coords.longitude
-    const accuracy = Math.max(1, Math.round(balancedPosition.coords.accuracy))
+    const lat = quickPosition.coords.latitude
+    const lng = quickPosition.coords.longitude
+    const accuracy = Math.max(1, Math.round(quickPosition.coords.accuracy))
     saveLastKnownLocation(lat, lng, accuracy)
     return { lat, lng, accuracy, source: 'network' }
   } catch (error) {
@@ -197,7 +147,24 @@ async function getBestAccuratePosition(): Promise<ResolvedLocation> {
     if (geoError) lastGeoError = geoError
   }
 
-  const cached = readLastKnownLocation()
+  try {
+    const accuratePosition = await getCurrentPositionOnce({
+      enableHighAccuracy: true,
+      maximumAge: 0,
+      timeout: 7000,
+    })
+
+    const lat = accuratePosition.coords.latitude
+    const lng = accuratePosition.coords.longitude
+    const accuracy = Math.max(1, Math.round(accuratePosition.coords.accuracy))
+    saveLastKnownLocation(lat, lng, accuracy)
+    return { lat, lng, accuracy, source: 'gps' }
+  } catch (error) {
+    const geoError = asGeolocationError(error)
+    if (geoError) lastGeoError = geoError
+  }
+
+  const cached = recentCached || readLastKnownLocation(90 * 60 * 1000)
   if (cached) return cached
 
   throw new Error(geolocationErrorToMessage(lastGeoError))
@@ -241,6 +208,7 @@ export default function EmergencyPage() {
   const [isTriageValid, setIsTriageValid] = useState(false)
   const [showTriageErrors, setShowTriageErrors] = useState(false)
   const [isCapturing, setIsCapturing] = useState(false)
+  const [dispatchSequenceComplete, setDispatchSequenceComplete] = useState(false)
   const [isCalling112, setIsCalling112] = useState(false)
   const [error, setError] = useState('')
   const locationSyncRef = useRef({ lastSentAt: 0, inFlight: false })
@@ -250,7 +218,10 @@ export default function EmergencyPage() {
   const handlePrepareEmergency = async () => {
     if (isCapturing) return
     setIsCapturing(true)
+    setDispatchSequenceComplete(false)
     setError('')
+    setLocationData(null)
+    setCurrentStep('dispatch')
 
     try {
       const location = await getBestAccuratePosition()
@@ -259,9 +230,9 @@ export default function EmergencyPage() {
         lng: location.lng,
         address: buildLocationAddress(location),
       })
-      setCurrentStep('dispatch')
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : 'Unable to detect your location')
+      setCurrentStep('sos')
     } finally {
       setIsCapturing(false)
     }
@@ -353,11 +324,18 @@ export default function EmergencyPage() {
   }
 
   const handleLoadingComplete = () => {
-    setCurrentStep('incident')
+    setDispatchSequenceComplete(true)
   }
 
   useEffect(() => {
+    if (currentStep === 'dispatch' && dispatchSequenceComplete && locationData) {
+      setCurrentStep('incident')
+    }
+  }, [currentStep, dispatchSequenceComplete, locationData])
+
+  useEffect(() => {
     if (!activeSosId || typeof navigator === 'undefined' || !('geolocation' in navigator)) return
+    if (triageForm.helpingSomeoneElse) return
 
     let cancelled = false
     const sendLatest = async (lat: number, lng: number, accuracy: number) => {
@@ -405,7 +383,7 @@ export default function EmergencyPage() {
       cancelled = true
       navigator.geolocation.clearWatch(watchId)
     }
-  }, [activeSosId])
+  }, [activeSosId, triageForm.helpingSomeoneElse])
 
   return (
     <div className="min-h-screen overflow-hidden bg-black">

@@ -82,9 +82,6 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (!driver.available) {
-      driver.currentLat = undefined
-      driver.currentLng = undefined
-      driver.currentLocation = undefined
       driver.lastSeen = new Date()
     }
 

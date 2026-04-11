@@ -219,6 +219,7 @@ function InputField({ label, error, children }) {
 export default function RegistrationForm({ role }) {
   const router = useRouter()
   const copy = ROLE_COPY[role] || ROLE_COPY.user
+  const requiresLiveLocation = role === 'driver' || role === 'volunteer'
   const [form, setForm] = useState(buildInitialForm)
   const [fieldErrors, setFieldErrors] = useState({})
   const [photoPreview, setPhotoPreview] = useState('')
@@ -227,6 +228,8 @@ export default function RegistrationForm({ role }) {
   const [success, setSuccess] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isLocating, setIsLocating] = useState(false)
+  const [showLocationModal, setShowLocationModal] = useState(role === 'driver' || role === 'volunteer')
+  const [locationPermissionState, setLocationPermissionState] = useState('idle')
 
   const vehicleOptions = useMemo(() => VEHICLE_OPTIONS[role] || [], [role])
   const volunteerMeta = useMemo(
@@ -288,6 +291,7 @@ export default function RegistrationForm({ role }) {
 
   const captureCurrentLocation = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocationPermissionState('unsupported')
       setFieldErrors((current) => ({
         ...current,
         currentLocation: 'Location services are not available in this browser.',
@@ -296,6 +300,7 @@ export default function RegistrationForm({ role }) {
     }
 
     setIsLocating(true)
+    setLocationPermissionState('pending')
     navigator.geolocation.getCurrentPosition(
       (position) => {
         const latitude = position.coords.latitude.toFixed(6)
@@ -311,12 +316,18 @@ export default function RegistrationForm({ role }) {
           delete nextErrors.currentLocation
           return nextErrors
         })
+        setLocationPermissionState('granted')
+        setShowLocationModal(false)
         setIsLocating(false)
       },
       () => {
+        setLocationPermissionState('denied')
         setFieldErrors((current) => ({
           ...current,
-          currentLocation: 'Allow precise location access to attach your live volunteer location.',
+          currentLocation:
+            role === 'driver'
+              ? 'Location permission is required for drivers. Please allow it and retry.'
+              : 'Location permission is required for volunteers. Please allow it and retry.',
         }))
         setIsLocating(false)
       },
@@ -351,6 +362,10 @@ export default function RegistrationForm({ role }) {
 
     if (role === 'driver' && !isValidVehicleNumber(form.vehicleNumber)) {
       nextErrors.vehicleNumber = 'Enter a valid vehicle number using letters and digits.'
+    }
+
+    if (role === 'driver' && (!form.currentLat || !form.currentLng)) {
+      nextErrors.currentLocation = 'Capture your current location before registering as a driver.'
     }
 
     if (role === 'admin' && !form.adminCode.trim()) {
@@ -458,6 +473,8 @@ export default function RegistrationForm({ role }) {
           vehicleType: role === 'driver' || role === 'volunteer' ? form.vehicleType : undefined,
           vehicleNumber: role === 'driver' ? normalizeVehicleNumber(form.vehicleNumber) : undefined,
           licenseNumber: role === 'driver' ? form.licenseNumber.trim() : undefined,
+          currentLat: role === 'driver' ? Number(form.currentLat) : undefined,
+          currentLng: role === 'driver' ? Number(form.currentLng) : undefined,
           adminCode: role === 'admin' ? form.adminCode.trim() : undefined,
           photos,
           volunteerProfile:
@@ -512,6 +529,59 @@ export default function RegistrationForm({ role }) {
 
   return (
     <div className="min-h-screen bg-[#050505] px-4 py-8 text-white sm:px-6">
+      {requiresLiveLocation && showLocationModal ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4">
+          <div className="w-full max-w-lg rounded-[28px] border border-white/12 bg-[#090909] p-6 shadow-[0_32px_120px_rgba(0,0,0,0.45)]">
+            <p className="text-xs uppercase tracking-[0.24em] text-white/45">Location required</p>
+            <h2 className="mt-3 font-syne text-2xl uppercase tracking-[0.12em] text-white">
+              Allow precise location access
+            </h2>
+            <p className="mt-3 text-sm leading-7 text-white/65">
+              {role === 'driver'
+                ? 'RapidAid needs your exact live driver location before registration so admin approval, nearby SOS matching, and the map all stay accurate.'
+                : 'RapidAid needs your exact live volunteer location before registration so admin approval, area verification, and incident matching stay accurate.'}
+            </p>
+
+            {fieldErrors.currentLocation ? (
+              <div className="mt-4 rounded-2xl border border-red-400/25 bg-red-400/10 px-4 py-3 text-sm text-red-100">
+                {fieldErrors.currentLocation}
+              </div>
+            ) : null}
+
+            {form.locationLabel ? (
+              <div className="mt-4 rounded-2xl border border-emerald-400/25 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">
+                Location captured: {form.locationLabel}
+              </div>
+            ) : null}
+
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+              <button
+                type="button"
+                onClick={captureCurrentLocation}
+                disabled={isLocating}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 font-semibold text-black transition hover:bg-red-100 disabled:opacity-60"
+              >
+                {isLocating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Crosshair className="h-4 w-4" />}
+                {isLocating ? 'Requesting location...' : 'Allow location access'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowLocationModal(false)}
+                className="rounded-2xl border border-white/15 bg-white/[0.04] px-5 py-3 text-white/80 transition hover:bg-white/[0.08]"
+              >
+                I will retry from the form
+              </button>
+            </div>
+
+            <p className="mt-4 text-xs leading-6 text-white/45">
+              {locationPermissionState === 'denied'
+                ? 'Location permission is required. Please allow it in your browser prompt or site settings and retry.'
+                : 'We only use this to verify your service area and power live SOS maps.'}
+            </p>
+          </div>
+        </div>
+      ) : null}
+
       <div className="mx-auto max-w-4xl">
         <div className="mb-8">
           <p className="text-sm uppercase tracking-[0.26em] text-white/45">RapidAid Onboarding</p>
@@ -660,6 +730,34 @@ export default function RegistrationForm({ role }) {
                       className="w-full rounded-2xl border border-white/10 bg-black/40 px-4 py-3 text-white outline-none transition focus:border-white/25"
                     />
                   </InputField>
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4 sm:col-span-2">
+                    <p className="text-sm font-medium text-white/78">Driver live location</p>
+                    <p className="mt-2 text-sm leading-6 text-white/55">
+                      Driver signup needs your exact live location for admin verification and nearby emergency dispatch.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={captureCurrentLocation}
+                      disabled={isLocating}
+                      className="mt-3 inline-flex items-center gap-2 rounded-2xl border border-white/15 bg-white/[0.04] px-4 py-2 text-sm text-white transition hover:bg-white/[0.08] disabled:opacity-60"
+                    >
+                      {isLocating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Crosshair className="h-4 w-4" />}
+                      {isLocating ? 'Capturing location...' : form.locationLabel ? 'Refresh live location' : 'Use current location'}
+                    </button>
+                    <p className="mt-3 text-sm text-white/58">
+                      {form.locationLabel ? (
+                        <span className="inline-flex items-center gap-2 text-emerald-200">
+                          <MapPin className="h-4 w-4" />
+                          {form.locationLabel}
+                        </span>
+                      ) : (
+                        'Allow browser location access to continue with driver approval.'
+                      )}
+                    </p>
+                    {fieldErrors.currentLocation ? (
+                      <p className="mt-2 text-sm text-red-200">{fieldErrors.currentLocation}</p>
+                    ) : null}
+                  </div>
                 </>
               ) : (
                 <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4">

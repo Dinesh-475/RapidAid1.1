@@ -3,6 +3,7 @@ import { connectDb } from '@/lib/server/db'
 import { User } from '@/lib/server/models/User'
 import {
   buildUserId,
+  generateVolunteerCode,
   getApprovalFlags,
   getInitialStatus,
   isValidEmail,
@@ -41,6 +42,16 @@ function normalizeNumber(value: unknown) {
   return Number.isFinite(numeric) ? numeric : undefined
 }
 
+async function resolveUniqueVolunteerCode() {
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const candidate = generateVolunteerCode()
+    const exists = await User.exists({ volunteerCode: candidate })
+    if (!exists) return candidate
+  }
+
+  throw new Error('Unable to generate a unique volunteer code right now.')
+}
+
 export async function POST(req: NextRequest) {
   try {
     await connectDb()
@@ -59,6 +70,8 @@ export async function POST(req: NextRequest) {
     const photos = incomingPhotos.filter((photo: unknown) => typeof photo === 'string' && photo.trim())
     const incomingVolunteerProfile =
       body?.volunteerProfile && typeof body.volunteerProfile === 'object' ? body.volunteerProfile : null
+    const currentLat = normalizeNumber(body?.currentLat)
+    const currentLng = normalizeNumber(body?.currentLng)
     const status = getInitialStatus(role)
     const { approved, approvalStatus } = getApprovalFlags(status)
     const volunteerProfile =
@@ -131,6 +144,12 @@ export async function POST(req: NextRequest) {
     if (role === 'Driver' && !isValidVehicleNumber(vehicleNumber)) {
       return NextResponse.json(
         { error: { code: 'BAD_REQUEST', message: 'vehicle number must be 6-16 characters using letters and digits.' } },
+        { status: 400 },
+      )
+    }
+    if (role === 'Driver' && (typeof currentLat !== 'number' || typeof currentLng !== 'number')) {
+      return NextResponse.json(
+        { error: { code: 'BAD_REQUEST', message: 'Capture your live location before registering as a driver.' } },
         { status: 400 },
       )
     }
@@ -232,8 +251,25 @@ export async function POST(req: NextRequest) {
     }
 
     const userId = buildUserId(role, phone)
-    const created = await User.create({
+    const volunteerCode = role === 'Volunteer' ? await resolveUniqueVolunteerCode() : undefined
+    const currentLocation =
+      role === 'Volunteer' &&
+      typeof volunteerProfile?.latitude === 'number' &&
+      typeof volunteerProfile?.longitude === 'number'
+        ? {
+            type: 'Point' as const,
+            coordinates: [volunteerProfile.longitude, volunteerProfile.latitude],
+          }
+        : role === 'Driver' && typeof currentLat === 'number' && typeof currentLng === 'number'
+          ? {
+              type: 'Point' as const,
+              coordinates: [currentLng, currentLat],
+            }
+          : undefined
+
+    const created = (await User.create({
       userId,
+      volunteerCode,
       email,
       password,
       role,
@@ -260,23 +296,20 @@ export async function POST(req: NextRequest) {
               },
             }
           : undefined,
-      currentLocation:
-        role === 'Volunteer' && typeof volunteerProfile?.latitude === 'number' && typeof volunteerProfile?.longitude === 'number'
-          ? {
-              type: 'Point',
-              coordinates: [volunteerProfile.longitude, volunteerProfile.latitude],
-            }
-          : undefined,
+      currentLocation,
+      currentLat: role === 'Driver' ? currentLat : role === 'Volunteer' ? volunteerProfile?.latitude : undefined,
+      currentLng: role === 'Driver' ? currentLng : role === 'Volunteer' ? volunteerProfile?.longitude : undefined,
       status,
       approved,
       approvalStatus,
       approvedAt: status === 'approved' ? new Date() : undefined,
-    })
+    })) as any
     return NextResponse.json(
       {
         item: {
           id: String(created._id),
           userId: created.userId,
+          volunteerCode: created.volunteerCode || null,
           email: created.email,
           phone: created.phone,
           name: created.name,

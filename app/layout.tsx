@@ -58,7 +58,6 @@ export default function RootLayout({
       lang="en"
       suppressHydrationWarning
       className={`${syne.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}
-      style={{ colorScheme: 'dark' }}
     >
       <body className="bg-black font-sans antialiased text-white">
         <div className="relative z-[1]">
